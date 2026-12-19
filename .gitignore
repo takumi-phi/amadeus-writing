@@ -1,0 +1,4 @@
+node_modules/
+test-results/
+amadeus-writing-*.json
+aws-cards-*.md

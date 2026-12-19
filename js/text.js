@@ -1,0 +1,63 @@
+// 文章の変換。DOMにもIndexedDBにも依存しない純粋関数（tests/text.js で試す）
+import {cardTitle} from './schema.js';
+
+const day = t => t ? new Date(t).toLocaleString('ja-JP', {year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
+
+// 節番号は篇の並びから振る（§1, §2 …）。カードの識別番号は固定のまま
+export const sectionText = (sec, byId) => sec.cards.map(id => byId.get(id)?.text.trim() ?? '（削除されたカード）').join('\n\n');
+
+// 断章版：節番号を振って並べる
+export function fragmentsMarkdown(work, byId) {
+  const out = ['# ' + (work.title || '無題の篇'), ''];
+  work.sections.forEach((s, i) => out.push('§' + (i + 1), '', sectionText(s, byId), ''));
+  return out.join('\n').trimEnd() + '\n';
+}
+
+// 随筆に展開するときの最初の草稿：節を段落としてつなぐ。以後は独立して推敲する
+export const essaySeed = (work, byId) => work.sections.map(s => sectionText(s, byId)).join('\n\n');
+
+export function essayMarkdown(work, byId) {
+  const src = work.draftFrom.map(id => byId.get(id)).filter(Boolean);
+  return ['# ' + (work.title || '無題の篇'), '', work.draft.trim(), '', '---', '',
+    '参照元のカード（展開 ' + day(work.draftAt) + '）', '', ...src.map(c => '- ' + cardTitle(c, 60) + '（' + c.id.slice(0, 8) + '）'), ''].join('\n');
+}
+
+// 全カードの書き出し。作成順。関係・フォルダ・日時を併記する
+export function cardsMarkdown(cards, byId) {
+  const out = ['# カード（' + cards.length + '枚）', ''];
+  for (const c of [...cards].sort((a, b) => a.created.localeCompare(b.created))) {
+    out.push('## ' + cardTitle(c, 60), '');
+    const meta = ['ID ' + c.id.slice(0, 8), '作成 ' + day(c.created)];
+    if (c.conceived) meta.push('着想 ' + day(c.conceived));
+    if (c.folders.length) meta.push('フォルダ ' + c.folders.join(' '));
+    out.push('<small>' + meta.join(' · ') + '</small>', '', c.text.trim(), '');
+    for (const l of c.links) out.push('- ' + l.type + ' → ' + (byId.get(l.to) ? cardTitle(byId.get(l.to), 40) : '（削除されたカード）'));
+    if (c.links.length) out.push('');
+  }
+  return out.join('\n');
+}
+
+// 取り込み：書きためた文章をカードに分ける。
+// mode：blank＝空行で区切る ／ heading＝Markdownの見出し（#）または区切り線（---）ごと ／ whole＝全体で1枚
+export function splitText(text, mode) {
+  const t = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  let parts;
+  if (mode === 'whole') parts = [t];
+  else if (mode === 'heading') {
+    parts = []; let cur = [];
+    for (const line of t.split('\n')) {
+      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { parts.push(cur.join('\n')); cur = []; continue; }
+      if (/^#{1,6}\s/.test(line) && cur.some(l => l.trim())) { parts.push(cur.join('\n')); cur = []; }
+      cur.push(line.replace(/^#{1,6}\s+/, ''));
+    }
+    parts.push(cur.join('\n'));
+  } else parts = t.split(/\n\s*\n/);
+  return parts.map(p => p.trim()).filter(Boolean);
+}
+
+// 検索：空白区切りの語をすべて含むカード（本文・フォルダ）
+export function matchCard(c, q) {
+  const terms = String(q).toLowerCase().split(/\s+/).filter(Boolean);
+  const hay = (c.text + '\n' + c.folders.join(' ')).toLowerCase();
+  return terms.every(t => hay.includes(t));
+}

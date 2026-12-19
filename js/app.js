@@ -1,0 +1,565 @@
+import * as store from './store.js';
+import * as backup from './backup.js';
+import {LINK_TYPES, newCard, newWork, cardTitle, parseFolders, uid, now} from './schema.js';
+import {SPLASH, BRANCH} from './config.js';
+import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard} from './text.js';
+
+const $ = id => document.getElementById(id);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const status = (s, warn = false) => { $('status').textContent = s; $('status').className = 'status' + (warn ? ' warn' : ''); };
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const grow = ta => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };
+const when = t => t ? new Date(t).toLocaleString('ja-JP', {year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
+const dayKey = t => new Date(t).toLocaleDateString('ja-JP', {year: 'numeric', month: 'long', day: 'numeric', weekday: 'short'});
+const restOf = c => { const lines = c.text.split('\n'), i = lines.findIndex(l => l.trim()); return lines.slice(i + 1).join(' ').replace(/\s+/g, ' ').trim(); };
+const allCards = async () => (await store.getAll('cards')).sort((a, b) => b.created.localeCompare(a.created));
+const mapOf = list => new Map(list.map(x => [x.id, x]));
+const ltag = type => el('span', type, 'lt lt-' + type);
+const cardLink = c => { const a = el('a', c ? cardTitle(c, 50) : '（削除されたカード）'); if (c) a.href = '#card/' + c.id; return a; };
+
+// ---- 画面切り替え ------------------------------------------------------
+function show(name) {
+  for (const s of document.querySelectorAll('.screen')) {
+    const on = s.dataset.screen === name;
+    if (on && s.hidden) { s.hidden = false; s.classList.remove('entering'); void s.offsetWidth; s.classList.add('entering'); }
+    else if (!on) s.hidden = true;
+  }
+}
+
+// ---- 編集画面の保存（Amadeus の A-R01・A-R02・A-R04 と同じ規則） ----------
+// 編集中の記録 rec は保存後も差し替えず、開いたときの版 base を保存先と同じトランザクションで照合して書く。
+// 競合・保存失敗で書けない入力が残るときは画面の移動を止める。
+const MSG = {
+  deleted: 'は別のタブで削除されました。この画面の入力は保存していません。',
+  changed: 'は別のタブで先に保存されました。上書きを防ぐため、この画面の入力は保存していません。',
+  error: 'を保存できませんでした（端末の保存領域を確認してください）。入力は画面に残っています。',
+};
+const HELD = ' 保存していない入力があるため、移動を止めました。';
+let pendingMove = '';
+function resumeMove() { const to = pendingMove; pendingMove = ''; if (to && to !== location.hash) location.hash = to; }
+
+function editor(cfg) {
+  // cfg: {store, prefix, noun, href(id), back, load(rec), copy(rec), beforeSave?(ed), other?(msg)}
+  const ed = {rec: null, opened: null, base: '', edits: 0, saved: 0, saving: null, timer: 0, conflict: null};
+  const p = cfg.prefix;
+  ed.dirty = () => ed.edits !== ed.saved;
+  ed.open = async id => {
+    const r = await store.get(cfg.store, id);
+    if (!r) return false;
+    ed.rec = r; ed.opened = structuredClone(r); ed.base = r.updated; ed.edits = ed.saved = 0; ed.revDone = false;
+    ed.hide();
+    await cfg.load(r);
+    return true;
+  };
+  ed.change = (immediate = false) => {
+    ed.edits++;
+    clearTimeout(ed.timer);
+    if (ed.conflict && ed.conflict !== 'error') return; // 競合中は自動保存しない。保存失敗なら入力のたびに再試行する
+    status('未保存…');
+    if (immediate) ed.save(); else ed.timer = setTimeout(ed.save, 600);
+  };
+  ed.save = async () => {
+    clearTimeout(ed.timer); ed.timer = 0;
+    if (!ed.rec || (ed.conflict && ed.conflict !== 'error') || !ed.dirty()) return;
+    if (ed.saving) { await ed.saving; return ed.save(); } // 保存中なら終わってから最新の入力を保存する
+    const r = ed.rec, snapEdits = ed.edits, snap = structuredClone(r);
+    ed.saving = (async () => {
+      try {
+        if (self.__slow) await wait(self.__slow);       // 試験用：保存中の入力を再現する
+        const res = await store.putIfUnchanged(cfg.store, snap, ed.base);
+        if (r !== ed.rec) return;                         // 保存中に別の画面へ移った
+        if (res.ok) {
+          ed.base = r.updated = res.updated; ed.saved = snapEdits;
+          if (ed.conflict === 'error') ed.hide();
+          if (cfg.afterSave) await cfg.afterSave(ed, snap);
+          await backup.markChanged();
+          if (ed.dirty()) { status('未保存…'); clearTimeout(ed.timer); ed.timer = setTimeout(ed.save, 600); }
+          else status('保存済み · ' + new Date().toLocaleTimeString('ja-JP', {hour: '2-digit', minute: '2-digit'}));
+        } else ed.show(res.reason);
+      } catch (e) { if (r === ed.rec) ed.show('error'); }
+    })();
+    try { await ed.saving; } finally { ed.saving = null; }
+  };
+  ed.flush = async () => {
+    if (ed.saving) await ed.saving;
+    if (ed.rec && ed.dirty() && (!ed.conflict || ed.conflict === 'error')) await ed.save();
+    return !ed.rec || !ed.dirty() ? 'ok' : (ed.conflict || 'error');
+  };
+  ed.show = (reason, held = false) => {
+    if (reason) ed.conflict = reason;
+    $(p + 'ConflictMsg').textContent = 'この' + cfg.noun + MSG[ed.conflict] + (held ? HELD : '');
+    $(p + 'ConflictRetry').hidden = ed.conflict !== 'error';
+    $(p + 'ConflictLeave').hidden = !held;
+    $(p + 'Conflict').hidden = false;
+    status(ed.conflict === 'error' ? '保存に失敗しました' : '競合のため保存していません', true);
+  };
+  ed.hide = () => { ed.conflict = null; $(p + 'Conflict').hidden = true; $(p + 'ConflictLeave').hidden = true; };
+  ed.close = () => { clearTimeout(ed.timer); ed.timer = 0; ed.saved = ed.edits; ed.hide(); ed.rec = null; };
+  $(p + 'ConflictRetry').onclick = async () => { await ed.save(); if (!ed.dirty()) { ed.hide(); resumeMove(); } };
+  $(p + 'ConflictLeave').onclick = () => {
+    if (!confirm('この画面の保存していない入力を破棄して移動しますか？\n（残したいときは「別の' + cfg.noun + 'として保存」）')) return;
+    ed.close(); resumeMove();
+  };
+  $(p + 'ConflictCopy').onclick = async () => {    // 退避：この画面の内容を別の記録として保存する
+    const t = now(), copy = {...cfg.copy(structuredClone(ed.rec)), id: uid(), created: t, updated: t};
+    try { if (!(await store.put(cfg.store, copy, {touch: false}))) throw Error('書けない'); }
+    catch { status('退避に失敗しました。入力は画面に残っています。', true); return; } // 退避できなければ何も捨てない
+    await backup.markChanged();
+    pendingMove = ''; ed.close();
+    location.hash = cfg.href(copy.id);
+  };
+  $(p + 'ConflictReload').onclick = async () => {
+    if (ed.dirty() && !confirm('この画面の保存していない入力は消えます。最新を開き直しますか？\n（残したいときは「別の' + cfg.noun + 'として保存」）')) return;
+    const id = ed.rec.id; ed.rec = null; pendingMove = '';
+    if (await ed.open(id)) status('最新を開き直しました'); else location.hash = cfg.back;
+  };
+  // 別のタブで保存・削除されたとき：入力していなければ最新に追従し、入力中なら競合として扱う
+  ed.other = async msg => {
+    if (msg?.store !== cfg.store) { if (!ed.dirty() && !ed.saving) await cfg.other?.(); return; }
+    const mine = (!msg.id && !msg.ids) || msg.id === ed.rec.id || (msg.ids || []).includes(ed.rec.id);
+    if (!mine) { if (!ed.dirty() && !ed.saving) await cfg.other?.(); return; }
+    const latest = await store.get(cfg.store, ed.rec.id);
+    if (latest && latest.updated === ed.base) return;
+    if (ed.dirty() || ed.saving) { if (!latest) ed.show('deleted'); else if (!ed.saving) ed.show('changed'); return; }
+    if (!latest) { ed.show('deleted'); return; }
+    await ed.open(ed.rec.id); status('別のタブの変更を反映しました');
+  };
+  return ed;
+}
+
+// ---- 経路 ---------------------------------------------------------------
+async function route() {
+  const [name, arg] = location.hash.slice(1).split('/');
+  for (const [kind, ed] of [['card', cardEd], ['work', workEd]]) {
+    if (ed.rec && !(name === kind && arg === ed.rec.id)) {
+      if (await ed.flush() !== 'ok') { // 書けない入力が残るときは移動を取り消し、編集画面と入力を保つ
+        pendingMove = location.hash || '#';
+        history.replaceState(null, '', '#' + kind + '/' + ed.rec.id);
+        ed.show(null, true); return;
+      }
+      ed.rec = null;
+    }
+  }
+  pendingMove = '';
+  resetBranches();
+  $('menuLink').hidden = name === 'menu';
+  switch (name) {
+    case 'menu': show('menu'); $('branches').querySelector('.branch')?.focus({preventScroll: true}); break;
+    case 'archive': if (arg === 'unfiled') folderFilter = UNFILED; await renderArchive(); show('archive'); break;
+    case 'card': if (cardEd.rec?.id === arg) { show('card'); break; } if (await cardEd.open(arg)) show('card'); else location.hash = '#archive'; break;
+    case 'build': await renderBuild(); show('build'); break;
+    case 'work': if (workEd.rec?.id === arg) { show('work'); break; } if (await workEd.open(arg)) show('work'); else location.hash = '#build'; break;
+    case 'discover': await renderDiscover(); show('discover'); break;
+    case 'export': await renderExport(); show('export'); break;
+    case 'settings': await renderSettings(); show('settings'); break;
+    default: await renderWrite(); show('write');
+  }
+  await renderAlert();
+}
+
+// ---- A-UI-02 Branch Resolve ---------------------------------------------
+let resolving = false;
+function resetBranches() {
+  resolving = false;
+  const b = $('branches'); b.classList.remove('resolving');
+  for (const x of b.children) { x.classList.remove('chosen'); x.style.removeProperty('--dx'); x.style.removeProperty('--dy'); }
+}
+async function resolveBranch(btn) {
+  if (resolving) return;                 // 連打・二重遷移を防ぐ
+  resolving = true;
+  const box = $('branches').getBoundingClientRect(), r = btn.getBoundingClientRect();
+  if (!reduced.matches) {
+    btn.style.setProperty('--dx', (box.left + box.width / 2 - (r.left + r.width / 2)) + 'px');
+    btn.style.setProperty('--dy', (box.top + box.height / 2 - (r.top + r.height / 2)) + 'px');
+  }
+  btn.classList.add('chosen');
+  $('branches').classList.add('resolving');
+  await wait(reduced.matches ? 80 : BRANCH.fadeMs + 120);
+  location.hash = '#' + btn.dataset.to;
+}
+$('branches').addEventListener('click', e => { const b = e.target.closest('.branch'); if (b) resolveBranch(b); });
+$('branches').addEventListener('keydown', e => {
+  const list = [...$('branches').children], i = list.indexOf(document.activeElement);
+  const step = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[e.key];
+  if (i < 0 || !step || resolving) return;
+  e.preventDefault(); list[(i + step + list.length) % list.length].focus();
+});
+
+// ---- WRITE：起動直後の画面。本文だけで一枚書ける ----------------------------
+// 書きかけは端末内に退避し、SAVE 前にアプリを閉じても消さない
+const DRAFT = 'writeDraft';
+let draftTimer = 0;
+const keepDraft = () => { clearTimeout(draftTimer); draftTimer = 0; return store.setMeta(DRAFT, $('cardNew').value).catch(() => {}); };
+async function renderWrite() {
+  const ta = $('cardNew');
+  if (!ta.value) { ta.value = (await store.getMeta(DRAFT)) || ''; grow(ta); }
+  const cards = (await allCards()).slice(0, 5), ul = $('recentList'); ul.replaceChildren();
+  for (const c of cards) ul.append(cardItem(c));
+  $('recentEmpty').hidden = cards.length > 0;
+}
+function cardItem(c) {
+  const li = el('li'); li.append(cardLink(c));
+  const rest = restOf(c); if (rest) li.append(el('p', [...rest].slice(0, 90).join('') + ([...rest].length > 90 ? '…' : ''), 's'));
+  const meta = el('small', when(c.created) + (c.links.length ? ' · 関係 ' + c.links.length : ''));
+  for (const f of c.folders) meta.append(' ', el('span', f, 'fold'));
+  li.append(meta);
+  return li;
+}
+async function addCard() {
+  const text = $('cardNew').value.trim();
+  if (!text) { status('本文が空です', true); $('cardNew').focus(); return; }
+  const c = newCard(text);
+  try { if (!(await store.put('cards', c, {touch: false}))) throw Error('書けない'); }
+  catch { status('保存できませんでした。本文は画面に残っています。', true); return; }
+  $('cardNew').value = ''; grow($('cardNew'));
+  await store.setMeta(DRAFT, '');
+  await backup.markChanged();
+  status('一枚保存しました · ' + new Date().toLocaleTimeString('ja-JP', {hour: '2-digit', minute: '2-digit'}));
+  await renderWrite(); await renderAlert();
+  $('cardNew').focus({preventScroll: true});
+}
+$('cardAdd').onclick = addCard;
+$('cardNew').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); addCard(); } });
+$('cardNew').oninput = () => { grow($('cardNew')); clearTimeout(draftTimer); draftTimer = setTimeout(keepDraft, 400); };
+
+// ---- ARCHIVE：一覧・検索・タイムライン -------------------------------------
+const UNFILED = '\u0000unfiled';
+let folderFilter = '', searchTimer = 0;
+const inFolder = (c, f) => f === UNFILED ? !c.folders.length : c.folders.some(x => x === f || x.startsWith(f + '/'));
+async function renderArchive() {
+  const cards = await allCards();
+  const folders = [...new Set(cards.flatMap(c => c.folders.flatMap(f => f.split('/').map((_, i, a) => a.slice(0, i + 1).join('/')))))].sort((a, b) => a.localeCompare(b, 'ja'));
+  if (folderFilter && folderFilter !== UNFILED && !folders.includes(folderFilter)) folderFilter = '';
+  const chips = $('folderChips'); chips.replaceChildren();
+  const chip = (label, v) => { const b = el('button', label, 'tag'); b.dataset.f = v; b.setAttribute('aria-pressed', String(v === folderFilter)); chips.append(b); };
+  if (cards.length) chip('未分類', UNFILED);
+  for (const f of folders) chip(f, f);
+  const q = $('q').value;
+  const shown = cards.filter(c => (!folderFilter || inFolder(c, folderFilter)) && (!q.trim() || matchCard(c, q)));
+  $('archiveInfo').textContent = cards.length ? shown.length + ' / ' + cards.length + '枚（作成の新しい順）' : 'まだカードがありません。';
+  const tl = $('timeline'); tl.replaceChildren();
+  let cur = '', ul = null;
+  for (const c of shown) {
+    const k = dayKey(c.created);
+    if (k !== cur) { cur = k; tl.append(el('p', k, 'day')); ul = el('ul', null, 'list cards timeline'); tl.append(ul); }
+    ul.append(cardItem(c));
+  }
+}
+$('folderChips').addEventListener('click', e => { const b = e.target.closest('.tag'); if (b) { folderFilter = folderFilter === b.dataset.f ? '' : b.dataset.f; renderArchive(); } });
+$('q').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(renderArchive, 120); });
+$('q').addEventListener('keydown', e => { if (e.key === 'Escape') { $('q').value = ''; renderArchive(); } });
+
+// ---- カード：本文・フォルダ・着想日時・関係・版の履歴 ------------------------
+for (const t of LINK_TYPES) { $('linkType').append(new Option(t, t)); $('replyType').append(new Option(t, t, false, t === '反論')); }
+const cardEd = editor({
+  store: 'cards', prefix: 'card', noun: 'カード', back: '#archive', href: id => '#card/' + id,
+  copy: c => ({...c, text: c.text + '\n（競合コピー ' + new Date().toLocaleTimeString('ja-JP', {hour: '2-digit', minute: '2-digit'}) + '）'}),
+  load: async c => {
+    $('cardText').value = c.text; $('cardFolders').value = c.folders.join(' '); $('cardConceived').value = c.conceived;
+    requestAnimationFrame(() => grow($('cardText')));
+    await renderCardSide();
+  },
+  // 第4号議案：書き換える前の本文を版として残す（開いてから最初に本文を変えて保存したとき、一度だけ）
+  afterSave: async (ed, snap) => {
+    if (ed.revDone || snap.text === ed.opened.text || !ed.opened.text.trim()) return;
+    ed.revDone = true;
+    try { await store.put('revisions', {id: uid(), cardId: snap.id, created: ed.opened.updated, updated: now(), text: ed.opened.text}, {touch: false}); await renderRevs(); }
+    catch { status('版の履歴を残せませんでした', true); }
+  },
+  other: () => renderCardSide(),
+});
+async function renderCardSide() {
+  const c = cardEd.rec; if (!c) return;
+  const cards = await allCards(), byId = mapOf(cards);
+  const ul = $('cardLinks'); ul.replaceChildren();
+  c.links.forEach((l, i) => {
+    const li = el('li'); li.append(ltag(l.type), cardLink(byId.get(l.to)));
+    const x = el('button', '解除', 'small-btn'); x.onclick = () => { cardEd.rec.links.splice(i, 1); cardEd.change(true); renderCardSide(); };
+    li.append(x); ul.append(li);
+  });
+  if (!c.links.length) ul.append(el('li', 'まだ関係はない。', 'muted'));
+  const sel = $('linkTo'), keep = sel.value; sel.replaceChildren(new Option('（つなぐ先のカード）', ''));
+  for (const o of cards) if (o.id !== c.id) sel.append(new Option(cardTitle(o, 30), o.id));
+  sel.value = [...sel.options].some(o => o.value === keep) ? keep : '';
+  const inc = $('cardIncoming'); inc.replaceChildren();
+  for (const o of cards) for (const l of o.links) if (l.to === c.id) { const li = el('li'); li.append(cardLink(o), ltag(l.type), el('span', '→ このカード', 'muted small')); inc.append(li); }
+  if (!inc.children.length) inc.append(el('li', 'なし', 'muted'));
+  const works = (await store.getAll('works')).filter(w => w.sections.some(s => s.cards.includes(c.id)));
+  const wl = $('cardWorks'); wl.replaceChildren();
+  for (const w of works) { const li = el('li'), a = el('a', w.title || '無題の篇'); a.href = '#work/' + w.id; const i = w.sections.findIndex(s => s.cards.includes(c.id)); li.append(a, el('span', '§' + (i + 1), 'muted small')); wl.append(li); }
+  if (!works.length) wl.append(el('li', 'まだどの篇にも入っていない。', 'muted'));
+  const o = $('cardOrigin');
+  if (c.origin) {
+    const w = await store.get('works', c.origin.workId);
+    o.replaceChildren('発端：', w ? Object.assign(el('a', w.title || '無題の篇'), {href: '#work/' + w.id}) : '（削除された篇）', c.origin.quote ? '「' + c.origin.quote + '」' : '');
+    o.hidden = false;
+  } else o.hidden = true;
+  $('cardMeta').textContent = '作成 ' + when(c.created) + ' · 更新 ' + when(c.updated) + ' · ID ' + c.id.slice(0, 8);
+  await renderRevs();
+}
+async function renderRevs() {
+  const c = cardEd.rec; if (!c) return;
+  const revs = (await store.getAll('revisions')).filter(r => r.cardId === c.id).sort((a, b) => b.created.localeCompare(a.created));
+  const box = $('revList'); box.replaceChildren();
+  for (const r of revs) { const d = el('details', null, 'rev'); d.append(el('summary', when(r.created) + ' の本文（' + when(r.updated) + ' に書き換え）'), el('pre', r.text)); box.append(d); }
+  $('revEmpty').hidden = revs.length > 0;
+}
+$('cardText').oninput = () => { cardEd.rec.text = $('cardText').value; grow($('cardText')); cardEd.change(); };
+$('cardFolders').oninput = () => { cardEd.rec.folders = parseFolders($('cardFolders').value); cardEd.change(); };
+$('cardConceived').onchange = () => { cardEd.rec.conceived = $('cardConceived').value; cardEd.change(true); };
+$('addLink').onclick = () => {
+  const to = $('linkTo').value, type = $('linkType').value;
+  if (!to) { status('つなぐ先のカードを選んでください', true); return; }
+  if (cardEd.rec.links.some(l => l.to === to && l.type === type)) { status('同じ関係がもうあります', true); return; }
+  cardEd.rec.links.push({type, to, at: now()}); cardEd.change(true); renderCardSide();
+};
+$('replyAdd').onclick = async () => {
+  const text = $('replyText').value.trim(); if (!text || !cardEd.rec) { status('本文が空です', true); return; }
+  const c = newCard(text, {links: [{type: $('replyType').value, to: cardEd.rec.id, at: now()}]});
+  try { if (!(await store.put('cards', c, {touch: false}))) throw Error(); } catch { status('保存できませんでした', true); return; }
+  $('replyText').value = ''; await backup.markChanged(); status('書き足しました（' + $('replyType').value + '）'); await renderCardSide();
+};
+$('deleteCard').onclick = async () => {
+  const c = cardEd.rec;
+  if (!c || !confirm('「' + cardTitle(c) + '」を削除しますか？\n（篇に入っている場合、その節には「削除されたカード」と表示される）')) return;
+  clearTimeout(cardEd.timer); if (cardEd.saving) await cardEd.saving;
+  await store.remove('cards', c.id);
+  const revs = (await store.getAll('revisions')).filter(r => r.cardId === c.id);
+  await store.removeMany('revisions', Object.fromEntries(revs.map(r => [r.id, now()])));
+  await backup.markChanged();
+  cardEd.close(); location.hash = '#archive';
+};
+
+// ---- BUILD：篇 --------------------------------------------------------------
+async function renderBuild() {
+  const works = (await store.getAll('works')).sort((a, b) => b.updated.localeCompare(a.updated));
+  const ul = $('workList'); ul.replaceChildren();
+  for (const w of works) {
+    const li = el('li'), a = el('a', w.title || '無題の篇'); a.href = '#work/' + w.id;
+    li.append(a, el('small', w.sections.length + '節' + (w.draft ? ' · 随筆の草稿あり' : '') + ' · 更新 ' + when(w.updated)));
+    ul.append(li);
+  }
+  $('workEmpty').hidden = works.length > 0;
+}
+$('newWork').onclick = async () => {
+  const w = newWork($('newWorkTitle').value.trim());
+  try { if (!(await store.put('works', w, {touch: false}))) throw Error(); } catch { status('篇を作れませんでした', true); return; }
+  $('newWorkTitle').value = ''; await backup.markChanged();
+  location.hash = '#work/' + w.id;
+};
+
+let tab = 'frag', byId = new Map(), quote = '';
+const workEd = editor({
+  store: 'works', prefix: 'work', noun: '篇', back: '#build', href: id => '#work/' + id,
+  copy: w => ({...w, title: (w.title || '無題の篇') + '（競合コピー）'}),
+  load: async w => { $('workTitle').value = w.title; $('essayText').value = w.draft; quote = ''; await renderWork(); },
+  other: () => renderWork(),
+});
+async function renderWork() {
+  const w = workEd.rec; if (!w) return;
+  byId = mapOf(await allCards());
+  $('tabFrag').setAttribute('aria-pressed', String(tab === 'frag')); $('tabEssay').setAttribute('aria-pressed', String(tab === 'essay'));
+  $('fragPane').hidden = tab !== 'frag'; $('essayPane').hidden = tab !== 'essay';
+  // 節
+  const ol = $('sections'); ol.replaceChildren();
+  w.sections.forEach((s, i) => {
+    const li = el('li'); li.append(el('span', '§' + (i + 1), 'no'));
+    for (const id of s.cards) { const c = byId.get(id), a = el('a', c ? c.text.trim() : '（削除されたカード）', 'c' + (c ? '' : ' gone')); if (c) a.href = '#card/' + id; li.append(a); }
+    const ops = el('div', null, 'ops');
+    const op = (label, fn, dis = false) => { const b = el('button', label); b.disabled = dis; b.onclick = () => { fn(); workEd.change(true); renderWork(); }; ops.append(b); };
+    op('↑', () => w.sections.splice(i - 1, 0, ...w.sections.splice(i, 1)), i === 0);
+    op('↓', () => w.sections.splice(i + 1, 0, ...w.sections.splice(i, 1)), i === w.sections.length - 1);
+    op('次の節と結合', () => { s.cards.push(...w.sections[i + 1].cards); w.sections.splice(i + 1, 1); }, i === w.sections.length - 1);
+    op('最後の一枚を分ける', () => w.sections.splice(i + 1, 0, {id: uid(), cards: [s.cards.pop()]}), s.cards.length < 2);
+    op('外す', () => w.sections.splice(i, 1));
+    li.append(ops); ol.append(li);
+  });
+  $('secEmpty').hidden = w.sections.length > 0;
+  const used = new Set(w.sections.flatMap(s => s.cards));
+  const sel = $('addCardSel'); sel.replaceChildren(new Option('（カードを選ぶ）', ''));
+  for (const c of byId.values()) sel.append(new Option((used.has(c.id) ? '［収録済み］' : '') + cardTitle(c, 30), c.id));
+  const pos = $('insertPos'); pos.replaceChildren(new Option('先頭に', '0'));
+  w.sections.forEach((_, i) => pos.append(new Option('§' + (i + 1) + ' の後に', String(i + 1))));
+  pos.value = String(w.sections.length);
+  const pv = $('fragPreview'); pv.replaceChildren();
+  w.sections.forEach((s, i) => pv.append(el('span', '§' + (i + 1), 'no'), sectionText(s, byId)));
+  if (!w.sections.length) pv.append(el('span', '（節がない）', 'muted'));
+  // 随筆
+  const has = !!w.draftAt;
+  $('essayBody').hidden = !has;
+  $('essaySeed').textContent = has ? '断章から展開し直す' : '随筆に展開';
+  $('essayInfo').textContent = has ? '展開 ' + when(w.draftAt) + '。草稿の修正は元のカードや断章版に反映しない。' : '節を段落としてつないだ草稿を作る。以後は独立して推敲する。';
+  if (has) requestAnimationFrame(() => grow($('essayText')));
+  const df = $('draftFrom'); df.replaceChildren();
+  for (const id of w.draftFrom) { const li = el('li'); li.append(cardLink(byId.get(id))); df.append(li); }
+  $('askQuote').textContent = quote ? '発端：「' + quote + '」' : '草稿の一節を選んでおくと、発端として残る。';
+}
+$('tabFrag').onclick = () => { tab = 'frag'; renderWork(); };
+$('tabEssay').onclick = () => { tab = 'essay'; renderWork(); };
+$('workTitle').oninput = () => { workEd.rec.title = $('workTitle').value; workEd.change(); };
+$('addCardBtn').onclick = () => {
+  const id = $('addCardSel').value; if (!id) { status('カードを選んでください', true); return; }
+  workEd.rec.sections.push({id: uid(), cards: [id]}); workEd.change(true); renderWork();
+};
+$('insertBtn').onclick = async () => {
+  const text = $('insertText').value.trim(); if (!text) { status('本文が空です', true); return; }
+  const c = newCard(text);
+  try { if (!(await store.put('cards', c, {touch: false}))) throw Error(); } catch { status('保存できませんでした', true); return; }
+  $('insertText').value = '';
+  workEd.rec.sections.splice(+$('insertPos').value, 0, {id: uid(), cards: [c.id]});
+  workEd.change(true); await renderWork();
+};
+$('essaySeed').onclick = () => {
+  const w = workEd.rec;
+  if (!w.sections.length) { status('先に断章集に節を加えてください', true); return; }
+  if (w.draft.trim() && !confirm('今の草稿を、断章から展開した文章で置き換えますか？\n（今の草稿は消える。残したいときは先に EXPORT から随筆版を書き出す）')) return;
+  w.draft = essaySeed(w, byId); w.draftAt = now(); w.draftFrom = [...new Set(w.sections.flatMap(s => s.cards))];
+  $('essayText').value = w.draft; workEd.change(true); renderWork();
+};
+$('essayText').oninput = () => { workEd.rec.draft = $('essayText').value; grow($('essayText')); workEd.change(); };
+const takeQuote = () => { const t = $('essayText'), s = t.value.slice(t.selectionStart, t.selectionEnd).trim(); if (s) { quote = [...s].slice(0, 200).join(''); $('askQuote').textContent = '発端：「' + quote + '」'; } };
+for (const ev of ['select', 'mouseup', 'keyup', 'touchend']) $('essayText').addEventListener(ev, takeQuote);
+$('askAdd').onclick = async () => {
+  const text = $('askText').value.trim(); if (!text) { status('問いが空です', true); return; }
+  const c = newCard(text, {origin: {workId: workEd.rec.id, quote}});
+  try { if (!(await store.put('cards', c, {touch: false}))) throw Error(); } catch { status('保存できませんでした', true); return; }
+  $('askText').value = ''; quote = ''; await backup.markChanged(); status('問いをカードにしました'); await renderWork();
+};
+$('deleteWork').onclick = async () => {
+  const w = workEd.rec;
+  if (!w || !confirm('「' + (w.title || '無題の篇') + '」を削除しますか？\n（カードは残る）')) return;
+  clearTimeout(workEd.timer); if (workEd.saving) await workEd.saving;
+  await store.remove('works', w.id); await backup.markChanged();
+  workEd.close(); location.hash = '#build';
+};
+
+// ---- DISCOVER：端末内の集計だけ（AIの役割は未決） ---------------------------
+async function renderDiscover() {
+  const cards = await store.getAll('cards'), works = await store.getAll('works');
+  const used = new Set(works.flatMap(w => w.sections.flatMap(s => s.cards)));
+  const targets = new Set(cards.flatMap(c => c.links.filter(l => l.type === '反論' || l.type === '矛盾').map(l => l.to)));
+  const rows = [
+    ['未分類のカード', cards.filter(c => !c.folders.length).length, '#archive/unfiled'],
+    ['関係が未確定のつながり', cards.reduce((n, c) => n + c.links.filter(l => l.type === '関係未確定').length, 0), ''],
+    ['反論・矛盾が向けられたカード', targets.size, ''],
+    ['どの篇にも入っていないカード', cards.filter(c => !used.has(c.id)).length, ''],
+    ['推敲から生まれた問い', cards.filter(c => c.origin).length, ''],
+  ];
+  const ul = $('discoverList'); ul.replaceChildren();
+  for (const [label, n, href] of rows) { const li = el('li'); const a = el(href ? 'a' : 'span', label); if (href) a.href = href; li.append(a, el('small', n + '件')); ul.append(li); }
+}
+
+// ---- EXPORT：JSON・Markdown・取り込み -----------------------------------------
+async function renderExport() {
+  const s = await backup.backupState();
+  $('backupInfo').textContent = s.last ? '最終バックアップ：' + new Date(s.last).toLocaleString('ja-JP') + '（' + (s.days ? s.days + '日前' : '今日') + '）' : 'JSONバックアップはまだありません。';
+  $('backupInfo').className = s.warn ? 'status warn' : 'muted';
+  const works = (await store.getAll('works')).sort((a, b) => b.updated.localeCompare(a.updated));
+  $('mdWork').replaceChildren(...works.map(w => new Option(w.title || '無題の篇', w.id)));
+  $('mdWork').disabled = $('mdFrag').disabled = $('mdEssay').disabled = !works.length;
+}
+$('json').onclick = async () => { await backup.exportJSON(); await renderExport(); await renderAlert(); };
+$('import').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const f = $('file').files[0]; $('file').value = '';
+  if (!f) return;
+  let plan;
+  try { plan = await backup.planImport(await f.text()); }
+  catch (e) { alert('JSONを読み込めませんでした。AWSのバックアップ形式を確認してください。\n' + e.message); return; }
+  const names = {cards: 'カード', revisions: '版', works: '篇'};
+  let msg = plan.total + '件を読み込みます。';
+  for (const [s, p] of Object.entries(plan.stores)) {
+    if (!p.records.length && !p.removed) continue;
+    msg += '\n' + names[s] + '：新規 ' + p.added + ' · 更新 ' + p.updated + (p.removed ? ' · 削除 ' + p.removed : '') + (p.blocked ? ' · 削除済みのため復活させない ' + p.blocked : '');
+  }
+  if (plan.bad) msg += '\n壊れていて読めない項目 ' + plan.bad + '件（スキップ）';
+  if (!confirm(msg + '\n\n取り込みますか？')) return;
+  await backup.applyImport(plan);
+  status('復元しました');
+  await route();
+};
+const safe = s => (s || '無題').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
+$('mdCards').onclick = async () => { const cards = await store.getAll('cards'); backup.download(cardsMarkdown(cards, mapOf(cards)), 'aws-cards-' + backup.stamp() + '.md', 'text/markdown;charset=utf-8'); };
+const mdWork = async kind => {
+  const w = await store.get('works', $('mdWork').value); if (!w) return;
+  const m = mapOf(await store.getAll('cards'));
+  if (kind === 'essay' && !w.draftAt) { status('この篇はまだ随筆に展開していません', true); return; }
+  backup.download(kind === 'essay' ? essayMarkdown(w, m) : fragmentsMarkdown(w, m), safe(w.title) + (kind === 'essay' ? '-随筆' : '-断章') + '.md', 'text/markdown;charset=utf-8');
+};
+$('mdFrag').onclick = () => mdWork('frag');
+$('mdEssay').onclick = () => mdWork('essay');
+$('importFileBtn').onclick = () => $('importFile').click();
+$('importFile').onchange = async () => { const f = $('importFile').files[0]; $('importFile').value = ''; if (f) $('importText').value = (await f.text()).replace(/^\uFEFF/, ''); };
+$('importBtn').onclick = async () => {
+  const parts = splitText($('importText').value, $('importMode').value);
+  if (!parts.length) { status('取り込む文章がありません', true); return; }
+  if (!confirm(parts.length + '枚のカードとして取り込みますか？\n1枚目：' + [...parts[0]].slice(0, 40).join(''))) return;
+  const folders = parseFolders($('importFolders').value), base = Date.now();
+  // 並び順を保つため、作成日時を1ミリ秒ずつずらす
+  const cards = parts.map((t, i) => { const at = new Date(base + i).toISOString(); return {...newCard(t, {folders}), created: at, updated: at}; });
+  const n = await store.putMany('cards', cards);
+  await backup.markChanged();
+  $('importText').value = '';
+  status(n + '枚取り込みました');
+};
+
+// ---- 設定・警告 ---------------------------------------------------------
+async function renderSettings() {
+  $('setStorage').textContent = store.storageOK ? 'この端末のブラウザ内（IndexedDB）' : '使えません（一時保存のみ）';
+  const p = await navigator.storage?.persisted?.().catch(() => false);
+  $('setPersist').textContent = p ? '許可済み（自動削除されにくい）' : '未許可（Safariではホーム画面に追加すると通りやすい）';
+  $('setMotion').textContent = reduced.matches ? '視差効果を減らす：オン（簡易遷移）' : '通常';
+}
+async function renderAlert() {
+  const msgs = [];
+  if (!store.storageOK) msgs.push('端末内に保存できません。ページを閉じる前に MENU → EXPORT からJSONバックアップを出力してください。');
+  else {
+    const s = await backup.backupState();
+    if (s.warn) msgs.push(s.last ? s.days + '日以上バックアップしていません。MENU → EXPORT からJSONバックアップを出力してください。' : 'まだJSONバックアップがありません。ブラウザのデータが消えると復元できません。');
+  }
+  $('alert').textContent = msgs.join(' ');
+  $('alert').hidden = !msgs.length;
+}
+
+// ---- 別のタブ・閉じるとき --------------------------------------------------
+async function onOtherTab(msg) {
+  if (location.hash.startsWith('#card/') && cardEd.rec) return cardEd.other(msg);
+  if (location.hash.startsWith('#work/') && workEd.rec) return workEd.other(msg);
+  await route();
+}
+const flushAll = () => { cardEd.flush(); workEd.flush(); if (draftTimer) keepDraft(); };
+addEventListener('pagehide', flushAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushAll(); });
+addEventListener('beforeunload', e => {
+  if ([cardEd, workEd].some(ed => ed.rec && ed.dirty() && ed.conflict)) { e.preventDefault(); e.returnValue = ''; }
+});
+
+// ---- A-UI-01 起動演出（?splash=1 で必ず表示） ------------------------------
+const SPLASH_SEEN = 'aws.splashShown';
+async function splash() {
+  const force = new URLSearchParams(location.search).has('splash');
+  let seen = false; try { seen = sessionStorage.getItem(SPLASH_SEEN) === '1'; } catch {}
+  if (!force && (!SPLASH.enabled || (SPLASH.oncePerLaunch && seen))) return;
+  try { sessionStorage.setItem(SPLASH_SEEN, '1'); } catch {}
+  const s = $('splash'); s.hidden = false;
+  let skip;
+  const skipped = new Promise(r => { skip = r; });
+  s.addEventListener('pointerdown', skip, {once: true});
+  addEventListener('keydown', skip, {once: true});
+  await Promise.race([wait(reduced.matches ? 400 : SPLASH.ms), skipped]);
+  removeEventListener('keydown', skip);
+  s.classList.add('out'); await wait(reduced.matches ? 0 : 350); s.hidden = true;
+}
+
+// ---- 起動：演出の裏で WRITE を用意し、終わったらすぐ書ける状態にする -----------
+document.documentElement.style.setProperty('--fade', BRANCH.fadeMs + 'ms');
+document.documentElement.style.setProperty('--enter', BRANCH.enterMs + 'ms');
+document.documentElement.style.setProperty('--scale', BRANCH.scale);
+addEventListener('hashchange', route);
+store.onChange(onOtherTab);
+
+await store.open();
+status(store.storageOK ? '端末内保存が利用できます' : '端末内保存を確認できません。一時保存のみです', !store.storageOK);
+await Promise.all([splash(), route()]);
+if (!location.hash || location.hash === '#') $('cardNew').focus({preventScroll: true});

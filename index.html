@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<meta name="apple-mobile-web-app-title" content="AWS">
+<meta name="theme-color" content="#000000">
+<title>AWS | Amadeus Writing System</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/aws.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<div id="splash" class="splash" hidden aria-hidden="true">
+  <div class="splash-inner">
+    <svg class="mark" viewBox="0 0 240 80" aria-hidden="true">
+      <path class="ln alt" pathLength="1" d="M4 8 H40 L96 40" />
+      <path class="ln alt" pathLength="1" d="M4 72 H40 L96 40" />
+      <path class="ln main" pathLength="1" d="M4 40 H96" />
+      <path class="ln out" pathLength="1" d="M96 40 H236" />
+      <circle class="node" cx="96" cy="40" r="3.2" />
+      <rect class="corner" x="170" y="36" width="8" height="8" />
+      <path class="corner" d="M120 22 V16 H128 M228 22 V16 H220 M120 58 V64 H128 M228 58 V64 H220" />
+    </svg>
+    <div class="logo">AMADEUS</div>
+    <div class="sub">WRITING SYSTEM</div>
+  </div>
+</div>
+
+<header class="bar">
+  <a href="#" class="brand" id="home" aria-label="カードを書く画面へ">AMADEUS</a>
+  <span class="status" id="status" role="status" aria-live="polite"></span>
+  <a href="#menu" class="gear" id="menuLink" aria-label="メニュー">MENU</a>
+</header>
+<div id="alert" class="alert" role="alert" hidden></div>
+
+<main>
+  <!-- 起動演出のあとに最初に出る画面：フォルダも題名も選ばず、本文だけで一枚書ける（第2号・第5号議案） -->
+  <section class="screen" data-screen="write" hidden>
+    <h1>WRITE</h1>
+    <textarea id="cardNew" rows="8" placeholder="いま考えていること" aria-label="新しいカード"></textarea>
+    <div class="row write-row">
+      <span class="muted small" id="cardNewHint">本文だけで保存できる。⌘/Ctrl + Enter でも保存。</span>
+      <button id="cardAdd" class="primary">SAVE</button>
+    </div>
+    <h2>RECENT</h2>
+    <ul id="recentList" class="list cards"></ul>
+    <p class="muted" id="recentEmpty">まだカードがありません。</p>
+    <p class="actions tight"><a href="#archive" class="newslink"><b>ARCHIVE</b><span>すべてのカード</span></a></p>
+  </section>
+
+  <section id="menu" class="screen" data-screen="menu" hidden>
+    <p class="lead">SELECT A BRANCH</p>
+    <nav class="branches" id="branches" aria-label="メニュー">
+      <button class="branch" data-to="archive"><b>ARCHIVE</b><span>カード一覧・検索・タイムライン</span></button>
+      <button class="branch" data-to="build"><b>BUILD</b><span>篇を組む・断章集と随筆</span></button>
+      <button class="branch" data-to="discover"><b>DISCOVER</b><span>関連と論証の候補</span></button>
+      <button class="branch" data-to="export"><b>EXPORT</b><span>Markdown・JSON・取り込み</span></button>
+    </nav>
+    <div class="sublinks">
+      <a href="#" class="newslink"><b>WRITE</b><span>カードを書く</span></a>
+      <a href="#settings" class="newslink"><b>SETTINGS</b><span>保存・版</span></a>
+    </div>
+  </section>
+
+  <section class="screen" data-screen="archive" hidden>
+    <h1>ARCHIVE</h1>
+    <div class="search" role="search">
+      <input type="search" id="q" placeholder="SEARCH" aria-label="カードを検索（本文・フォルダ）" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    </div>
+    <div id="folderChips" class="chips" role="group" aria-label="フォルダで絞り込む"></div>
+    <p class="muted small" id="archiveInfo"></p>
+    <div id="timeline"></div>
+  </section>
+
+  <section class="screen" data-screen="card" hidden>
+    <p><a href="#archive" id="cardBack">← ARCHIVE</a></p>
+    <div id="cardConflict" class="conflict" role="alert" hidden>
+      <p id="cardConflictMsg"></p>
+      <div class="actions"><button id="cardConflictRetry" class="primary" hidden>もう一度保存</button><button id="cardConflictCopy" class="primary">別のカードとして保存</button><button id="cardConflictReload">最新を開き直す</button><button id="cardConflictLeave" class="danger" hidden>入力を破棄して移動</button></div>
+    </div>
+    <label for="cardText">本文</label>
+    <textarea id="cardText" rows="8"></textarea>
+    <p class="muted small" id="cardOrigin" hidden></p>
+    <label for="cardFolders">フォルダ（空白区切り・任意。/ で階層）</label>
+    <input id="cardFolders" autocapitalize="off" autocorrect="off" placeholder="未分類のままでよい">
+    <label for="cardConceived">着想日時（任意）</label>
+    <input id="cardConceived" type="datetime-local">
+
+    <h2>関係</h2>
+    <ul id="cardLinks" class="rels"></ul>
+    <div class="row">
+      <select id="linkType" aria-label="関係"></select>
+      <select id="linkTo" aria-label="つなぐ先のカード"></select>
+      <button id="addLink">つなぐ</button>
+    </div>
+    <h2>このカードに向けられた関係</h2>
+    <ul id="cardIncoming" class="rels"></ul>
+
+    <h2>書き足す</h2>
+    <p class="muted small">このカードへの反論・補足・具体例などを別の一枚として残す。</p>
+    <textarea id="replyText" rows="3" aria-label="書き足すカード"></textarea>
+    <div class="row"><select id="replyType" aria-label="このカードとの関係"></select><button id="replyAdd" class="primary">SAVE</button></div>
+
+    <h2>収録先の篇</h2>
+    <ul id="cardWorks" class="rels"></ul>
+    <h2>版の履歴</h2>
+    <p class="muted small" id="revEmpty">まだ書き換えていません。</p>
+    <div id="revList"></div>
+    <p class="muted small" id="cardMeta"></p>
+    <p class="actions"><button id="deleteCard" class="danger">このカードを削除</button></p>
+  </section>
+
+  <section class="screen" data-screen="build" hidden>
+    <h1>BUILD</h1>
+    <p class="muted small">選んだカードを節として並べて篇を組む。一枚で一節にしても、複数枚をまとめて一節にしてもよい。</p>
+    <div class="row newdoc">
+      <input id="newWorkTitle" placeholder="篇の題（あとで変えられる）" aria-label="篇の題">
+      <button id="newWork" class="primary">NEW</button>
+    </div>
+    <ul id="workList" class="list"></ul>
+    <p class="muted" id="workEmpty">まだ篇がありません。</p>
+  </section>
+
+  <section class="screen" data-screen="work" hidden>
+    <p><a href="#build">← BUILD</a></p>
+    <div id="workConflict" class="conflict" role="alert" hidden>
+      <p id="workConflictMsg"></p>
+      <div class="actions"><button id="workConflictRetry" class="primary" hidden>もう一度保存</button><button id="workConflictCopy" class="primary">別の篇として保存</button><button id="workConflictReload">最新を開き直す</button><button id="workConflictLeave" class="danger" hidden>入力を破棄して移動</button></div>
+    </div>
+    <input id="workTitle" class="title" aria-label="篇の題" placeholder="無題の篇">
+    <div class="row seg" role="group" aria-label="形式">
+      <button id="tabFrag" aria-pressed="true">断章集</button>
+      <button id="tabEssay" aria-pressed="false">随筆</button>
+    </div>
+
+    <div id="fragPane">
+      <ol id="sections" class="secs"></ol>
+      <p class="muted" id="secEmpty">まだ節がありません。下からカードを加えてください。</p>
+      <h2>カードを加える</h2>
+      <div class="row">
+        <select id="addCardSel" aria-label="加えるカード"></select>
+        <button id="addCardBtn">節として加える</button>
+      </div>
+      <h2>書き足す</h2>
+      <p class="muted small">二枚の間に生まれた問いを、その場に新しい一枚として差し込む。</p>
+      <textarea id="insertText" rows="3" aria-label="差し込むカード"></textarea>
+      <div class="row"><select id="insertPos" aria-label="差し込む位置"></select><button id="insertBtn" class="primary">SAVE</button></div>
+      <h2>断章版</h2>
+      <div id="fragPreview" class="preview"></div>
+    </div>
+
+    <div id="essayPane" hidden>
+      <p class="muted small" id="essayInfo"></p>
+      <p class="actions tight"><button id="essaySeed" class="primary">随筆に展開</button></p>
+      <div id="essayBody" hidden>
+        <label for="essayText">草稿（元のカードや断章版には反映しない）</label>
+        <textarea id="essayText" rows="16"></textarea>
+        <h2>思索に戻す</h2>
+        <p class="muted small">推敲中に生じた問いを新しいカードにする。草稿で選んでいた一節を発端として残す。</p>
+        <textarea id="askText" rows="2" aria-label="新しい問い" placeholder="生じた問い"></textarea>
+        <p class="muted small" id="askQuote"></p>
+        <p class="actions tight"><button id="askAdd" class="primary">カードにする</button></p>
+        <h2>参照元のカード</h2>
+        <ul id="draftFrom" class="rels"></ul>
+      </div>
+    </div>
+    <p class="actions"><button id="deleteWork" class="danger">この篇を削除</button></p>
+  </section>
+
+  <section class="screen" data-screen="discover" hidden>
+    <h1>DISCOVER</h1>
+    <p class="muted">関連カードの提案と論証候補（第2・3号議案）。AIの役割・実行場所・原稿の外部送信の範囲が未決のため、v0.1では端末内の集計だけを示す。</p>
+    <ul id="discoverList" class="list"></ul>
+  </section>
+
+  <section class="screen" data-screen="export" hidden>
+    <h1>EXPORT</h1>
+    <div id="backupInfo" class="muted"></div>
+    <p class="actions">
+      <button id="json" class="primary">JSONバックアップ</button>
+      <button id="import">JSONから復元</button>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+    </p>
+    <h2>MARKDOWN</h2>
+    <p class="actions tight"><button id="mdCards">すべてのカード</button></p>
+    <div class="row">
+      <select id="mdWork" aria-label="書き出す篇"></select>
+      <button id="mdFrag">断章版</button>
+      <button id="mdEssay">随筆版</button>
+    </div>
+    <h2>取り込み</h2>
+    <p class="muted small">先行試作 v0.1 で書き出した原稿や、ほかで書きためた文章をカードに分けて取り込む。作成日時は取り込んだ時刻になる。</p>
+    <textarea id="importText" rows="6" aria-label="取り込む文章" placeholder="ここに貼り付けるか、下からファイルを選ぶ"></textarea>
+    <div class="row">
+      <select id="importMode" aria-label="分け方">
+        <option value="blank">空行ごとに1枚</option>
+        <option value="heading">見出し（#）・区切り線ごとに1枚</option>
+        <option value="whole">全体で1枚</option>
+      </select>
+      <input id="importFolders" placeholder="付けるフォルダ（任意）" aria-label="付けるフォルダ" autocapitalize="off" autocorrect="off">
+    </div>
+    <p class="actions tight">
+      <button id="importFileBtn">ファイルを選ぶ</button>
+      <input type="file" id="importFile" accept=".md,.txt,text/markdown,text/plain" hidden>
+      <button id="importBtn" class="primary">取り込む</button>
+    </p>
+  </section>
+
+  <section class="screen" data-screen="settings" hidden>
+    <h1>SETTINGS</h1>
+    <dl class="kv">
+      <dt>保存</dt><dd id="setStorage"></dd>
+      <dt>永続化</dt><dd id="setPersist"></dd>
+      <dt>動き</dt><dd id="setMotion"></dd>
+      <dt>版</dt><dd>v0.1.0（カード・断章集と随筆・版の履歴・取り込み）</dd>
+    </dl>
+  </section>
+</main>
+</body>
+</html>

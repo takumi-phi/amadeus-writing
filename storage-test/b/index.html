@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; manifest-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="保存試験B">
+<title>AWS 保存試験 B</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="../../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../../icons/icon-180.png">
+<link rel="stylesheet" href="../style.css">
+<script type="module" src="../test.js"></script>
+</head>
+<body data-label="B">
+<h1>STORAGE TEST B</h1>
+<p>ここは <b id="where"></b>。原稿は扱わない。試験用の印だけを書く。</p>
+<ol class="muted">
+  <li>Safari でこのページと <a href="../a/">試験A</a> を開き、それぞれ「記録する」を押す。</li>
+  <li>共有メニューから両方を「ホーム画面に追加」し、ホーム画面から開いてそれぞれ「記録する」を押す。</li>
+  <li>それぞれの場所で、ほかの場所の記録が見えるかを確かめる。</li>
+</ol>
+<p><button id="mark">記録する</button><button id="clear" class="sub">記録を消す</button></p>
+<p id="verdict"></p>
+<h2 class="muted">この場所から見える記録</h2>
+<ul id="marks"></ul>
+<h2 class="muted">Amadeus・AWS の保存庫</h2>
+<p id="apps" class="muted"></p>
+</body>
+</html>

@@ -1,0 +1,41 @@
+# AWS｜Amadeus Writing System
+
+思索をカードとして書きため、同じカードから断章集と連続した随筆を仕上げるための執筆アプリ。
+[Amadeus（論文執筆支援）](https://github.com/takumi-phi/amadeus) とは独立したアプリで、見た目・保存規則・演出を受け継ぐ。
+
+- 要件の正本：Notion「AWS｜Amadeus Writing System 開発企画書（草案）」と「AWS｜第1回開発会議 議事録」
+- 対象：拓未本人。私用 iPad・iPhone の Safari（ホーム画面に追加して使う想定）
+- 配信：GitHub Pages（`https://takumi-phi.github.io/amadeus-writing/`）
+
+## 画面
+
+| 画面 | 内容 |
+| --- | --- |
+| WRITE | 起動演出のあと最初に出る。本文だけで一枚保存（SAVE・⌘/Ctrl+Enter）。書きかけは端末内に退避 |
+| MENU → ARCHIVE | カード一覧。日付ごとのタイムライン、検索、フォルダ（/ で階層）・未分類での絞り込み |
+| カード | 本文・フォルダ・着想日時、関係（補足・反論・派生・具体例・類似・矛盾・関係未確定）、書き足す、収録先の篇、版の履歴 |
+| MENU → BUILD | 篇。カードを節として並べる（一枚で一節／複数枚で一節）、並べ替え・結合・分割・差し込み、断章版プレビュー。随筆に展開した草稿は独立して推敲し、推敲中の問いを発端つきのカードに戻せる |
+| MENU → DISCOVER | 端末内の集計のみ（AIの役割は未決） |
+| MENU → EXPORT | JSONバックアップ・復元、Markdown（全カード・断章版・随筆版）、文章の取り込み（空行・見出しごと） |
+
+## 保存
+
+ブラウザ内（IndexedDB `amadeus-writing`）。外部へは何も送らない（CSP で通信先なし）。
+編集画面の保存は Amadeus の紅莉栖班レビュー A-R01・A-R02・A-R04 の修正と同じ規則（版の照合、競合時は保存せず退避、書けない入力が残る間は移動を止める）。
+
+JSON形式（schema 1）：`{app: 'amadeus-writing', schema: 1, exported, data: {cards, revisions, works}, deleted: {ストア名: [{id, deleted}]}}`
+
+- `cards`：`{id, created, updated, text, conceived, folders[], links[{type, to, at}], origin{workId, quote}|null}`
+- `revisions`：書き換える前の本文 `{id, cardId, created（旧版の更新日時）, updated（書き換えた日時）, text}`
+- `works`：`{id, created, updated, title, sections[{id, cards[]}], draft, draftAt, draftFrom[]}`
+
+## 保存試験（storage-test/）
+
+`storage-test/a/` と `storage-test/b/` は、同じ github.io の下の二つのアプリが iPad で保存を共有できるかを確かめる試験ページ（第6号議案 案Cの前提）。試験用の印だけを書き、Amadeus・AWS の保存庫は件数だけを数える。
+
+## 試験
+
+```
+npm install && npx playwright install chromium
+npm test
+```

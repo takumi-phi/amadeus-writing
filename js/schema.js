@@ -1,0 +1,81 @@
+// データの形。JSONバックアップの schema 版番号もここで管理する。
+// 原稿データはリポジトリに入れない（端末のIndexedDBとJSONバックアップだけに置く）。
+// 設計の根拠：Notion「AWS｜第1回開発会議 議事録」第1〜4号議案
+import {isDate} from './merge.js';
+
+export const APP = 'amadeus-writing';
+export const SCHEMA = 1;            // JSONバックアップの形式版。形を変えたら上げ、migrate() に変換を足す
+export const DB_NAME = 'amadeus-writing';
+export const DB_VERSION = 1;        // IndexedDBの版。ストアを増やしたら上げる
+export const STORES = ['cards', 'revisions', 'works']; // バックアップ・統合の対象
+export const BACKUP_WARN_DAYS = 7;
+
+// 第2号議案：カードどうしの関係（あとから記録する）。関係を持つ側のカードに保存する
+export const LINK_TYPES = ['補足', '反論', '派生', '具体例', '類似', '矛盾', '関係未確定'];
+
+export const uid = () => crypto.randomUUID();
+export const now = () => new Date().toISOString();
+
+const str = v => typeof v === 'string' ? v : '';
+const base = x => {
+  if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !x.id) throw Error('IDがない');
+  return {id: x.id, created: isDate(x.created) ? x.created : '', updated: isDate(x.updated) ? x.updated : ''};
+};
+// フォルダ：空白・読点区切り。「哲学/言語」のように / で階層を表す
+export const parseFolders = s => [...new Set(String(s).split(/[\s,、，]+/).map(t => t.replace(/^\/+|\/+$/g, '').trim()).filter(Boolean))].slice(0, 20);
+
+// カード：本文だけで書ける。created（作成日時）は固定、updated（最終更新）は自動、conceived（着想日時）は任意
+function normalizeCard(x) {
+  const c = base(x);
+  c.text = str(x.text);
+  c.conceived = str(x.conceived);
+  c.folders = Array.isArray(x.folders) ? parseFolders(x.folders.filter(t => typeof t === 'string').join(' ')) : [];
+  c.links = Array.isArray(x.links) ? x.links.filter(l => l && LINK_TYPES.includes(l.type) && typeof l.to === 'string' && l.to)
+    .map(l => ({type: l.type, to: l.to, at: isDate(l.at) ? l.at : ''})) : [];
+  c.origin = x.origin && typeof x.origin === 'object' && typeof x.origin.workId === 'string'
+    ? {workId: x.origin.workId, quote: str(x.origin.quote)} : null;
+  return c;
+}
+
+// 版：編集で置き換わる前の本文。cardId のカードの、その時点（created＝旧版の最終更新）の本文を残す
+function normalizeRevision(x) {
+  const r = base(x);
+  r.cardId = str(x.cardId);
+  r.text = str(x.text);
+  return r;
+}
+
+// 篇：カードの並び。節は1枚または複数枚のカード（第1号議案）。節番号は並び順から振る。
+// draft は随筆に展開した独立の草稿（元のカードに変更を波及させない）。draftFrom は展開時に参照したカード
+function normalizeWork(x) {
+  const w = base(x);
+  w.title = str(x.title);
+  w.sections = Array.isArray(x.sections) ? x.sections.filter(s => s && typeof s.id === 'string' && Array.isArray(s.cards))
+    .map(s => ({id: s.id, cards: s.cards.filter(c => typeof c === 'string' && c)})).filter(s => s.cards.length) : [];
+  w.draft = str(x.draft);
+  w.draftAt = isDate(x.draftAt) ? x.draftAt : '';
+  w.draftFrom = Array.isArray(x.draftFrom) ? x.draftFrom.filter(c => typeof c === 'string' && c) : [];
+  return w;
+}
+
+export const NORMALIZE = {cards: normalizeCard, revisions: normalizeRevision, works: normalizeWork};
+
+export function newCard(text, extra = {}) {
+  const t = now();
+  return {id: uid(), created: t, updated: t, text, conceived: '', folders: [], links: [], origin: null, ...extra};
+}
+export function newWork(title = '') {
+  const t = now();
+  return {id: uid(), created: t, updated: t, title, sections: [], draft: '', draftAt: '', draftFrom: []};
+}
+
+// 1行目（空行を飛ばす）を見出しとして使う
+export const cardTitle = (c, n = 40) => {
+  const line = (c?.text || '').split('\n').find(l => l.trim())?.trim() || '（空のカード）';
+  return [...line].length > n ? [...line].slice(0, n).join('') + '…' : line;
+};
+
+export function migrate(data) {
+  if (data.schema === SCHEMA) return data;
+  throw Error('対応していない形式版です（schema ' + data.schema + '）');
+}

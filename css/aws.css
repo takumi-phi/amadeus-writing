@@ -1,0 +1,37 @@
+/* AWS固有の画面。配色・部品は Amadeus の style.css をそのまま使う */
+#cardNew{min-height:38vh;font-size:17px;line-height:1.8}
+.write-row{align-items:center;justify-content:space-between;margin-top:8px}
+.write-row .small{flex:1;min-width:0}
+#cardText{min-height:200px;font-size:17px;line-height:1.8}
+#essayText{min-height:50vh;font-size:17px;line-height:1.9}
+.cards a,.timeline a{overflow-wrap:anywhere}
+.cards .s{margin:0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.day{font-size:12px;letter-spacing:.2em;color:var(--accent-hi);margin:22px 0 0;border-bottom:1px solid var(--soft);padding-bottom:4px}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:12px}
+.chips .tag{font-size:12px;min-height:32px;padding:0 10px;border-radius:14px}
+.chips .tag[aria-pressed=true]{border-color:var(--accent);color:var(--accent-hi)}
+.fold{display:inline-block;font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin:2px 4px 0 0}
+.lt{display:inline-block;font-size:11px;border-radius:4px;padding:0 6px;background:var(--panel);color:var(--muted);white-space:nowrap}
+.lt.lt-反論,.lt.lt-矛盾{background:var(--soft);color:var(--accent-hi)}
+[data-screen=card] .row,[data-screen=work] .row,[data-screen=export] .row{margin-top:8px}
+[data-screen=card] .row>select,[data-screen=work] .row>select,[data-screen=export] .row>select{flex:1;min-width:0}
+details.rev{border-top:1px solid var(--line);padding:6px 0}
+details.rev summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var(--muted);font-size:13px}
+details.rev pre,.preview{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:6px 0 0}
+.preview{border-left:1px solid var(--accent);padding-left:14px}
+.preview .no{display:block;color:var(--accent-hi);letter-spacing:.2em;font-size:12px;margin-top:14px}
+.preview .no:first-child{margin-top:0}
+.secs{list-style:none;padding:0;margin:12px 0 0;counter-reset:sec}
+.secs>li{border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px}
+.secs .no{color:var(--accent-hi);letter-spacing:.2em;font-size:12px}
+.secs .c{display:block;padding:6px 0;border-top:1px dashed var(--line);text-decoration:none;color:var(--fg);white-space:pre-wrap;overflow-wrap:anywhere}
+.secs .c:first-of-type{border-top:none}
+.secs .c.gone{color:var(--muted)}
+.secs .ops{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.secs .ops button{min-height:36px;padding:4px 10px;font-size:13px}
+.seg{margin-top:12px}
+@media (max-width:520px){
+  #cardNew{min-height:32vh}
+  .write-row .small{flex-basis:100%}
+  .write-row button{flex:1}
+}
