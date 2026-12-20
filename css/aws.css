@@ -30,7 +30,20 @@ details.rev pre,.preview{white-space:pre-wrap;overflow-wrap:anywhere;font:inheri
 .secs .ops{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .secs .ops button{min-height:36px;padding:4px 10px;font-size:13px}
 .seg{margin-top:12px}
+/* 引用カード：左の深紅の罫と「引用」の札、出典を添える */
+.kinds{margin:0 0 10px}
+.kinds button{min-width:84px}
+.source-fields .row{margin:0 0 8px}
+.source-fields .row>input{min-width:120px}
+.source-fields .row>input.loc{flex:0 1 160px}
+.quote-mode #cardNew,.quote-mode #cardText{border-left:3px solid var(--accent);font-family:"Hiragino Mincho ProN","Yu Mincho",serif}
+li.quote{border-left:3px solid var(--accent);padding-left:12px}
+.qtag{display:inline-block;font-size:11px;letter-spacing:.15em;color:var(--accent-hi);border:1px solid var(--accent);border-radius:4px;padding:0 6px;margin-right:6px;vertical-align:1px;font-weight:400}
+.src{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.src::before{content:"—— "}
+.secs .c.quote{border-left:3px solid var(--accent);padding-left:10px;font-family:"Hiragino Mincho ProN","Yu Mincho",serif}
 @media (max-width:520px){
+  .source-fields .row>input,.source-fields .row>input.loc{flex-basis:100%}
   #cardNew{min-height:32vh}
   .write-row .small{flex-basis:100%}
   .write-row button{flex:1}

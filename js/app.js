@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import * as backup from './backup.js';
-import {LINK_TYPES, newCard, newWork, cardTitle, parseFolders, uid, now} from './schema.js';
+import {LINK_TYPES, newCard, newWork, cardTitle, parseFolders, sourceText, isQuote, uid, now} from './schema.js';
 import {SPLASH, BRANCH} from './config.js';
 import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard} from './text.js';
 
@@ -146,7 +146,7 @@ async function route() {
   $('menuLink').hidden = name === 'menu';
   switch (name) {
     case 'menu': show('menu'); $('branches').querySelector('.branch')?.focus({preventScroll: true}); break;
-    case 'archive': if (arg === 'unfiled') folderFilter = UNFILED; await renderArchive(); show('archive'); break;
+    case 'archive': if (arg === 'unfiled') folderFilter = UNFILED; if (arg === 'quotes') folderFilter = QUOTES; await renderArchive(); show('archive'); break;
     case 'card': if (cardEd.rec?.id === arg) { show('card'); break; } if (await cardEd.open(arg)) show('card'); else location.hash = '#archive'; break;
     case 'build': await renderBuild(); show('build'); break;
     case 'work': if (workEd.rec?.id === arg) { show('work'); break; } if (await workEd.open(arg)) show('work'); else location.hash = '#build'; break;
@@ -187,20 +187,45 @@ $('branches').addEventListener('keydown', e => {
 });
 
 // ---- WRITE：起動直後の画面。本文だけで一枚書ける ----------------------------
-// 書きかけは端末内に退避し、SAVE 前にアプリを閉じても消さない
+// 書きかけ（本文・種類・出典）は端末内に退避し、SAVE 前にアプリを閉じても消さない
+// 引用の出典は保存後も残す（同じ文献から続けて引くため）
 const DRAFT = 'writeDraft';
-let draftTimer = 0;
-const keepDraft = () => { clearTimeout(draftTimer); draftTimer = 0; return store.setMeta(DRAFT, $('cardNew').value).catch(() => {}); };
+let draftTimer = 0, newKind = 'thought';
+const newSource = () => ({author: $('newAuthor').value.trim(), title: $('newTitle').value.trim(), locator: $('newLocator').value.trim()});
+const keepDraft = () => { clearTimeout(draftTimer); draftTimer = 0; return store.setMeta(DRAFT, {text: $('cardNew').value, kind: newKind, source: newSource()}).catch(() => {}); };
+const queueDraft = () => { clearTimeout(draftTimer); draftTimer = setTimeout(keepDraft, 400); };
+function setNewKind(k) {
+  newKind = k;
+  for (const b of document.querySelectorAll('[data-screen=write] .kinds button')) b.setAttribute('aria-pressed', String(b.dataset.kind === k));
+  $('newSource').hidden = k !== 'quote';
+  document.querySelector('[data-screen=write]').classList.toggle('quote-mode', k === 'quote');
+  $('cardNew').placeholder = k === 'quote' ? '文献から引く一節' : 'いま考えていること';
+  $('cardNewHint').textContent = k === 'quote' ? '引用として保存する。出典は次の引用にも残る。⌘/Ctrl + Enter でも保存。' : '本文だけで保存できる。⌘/Ctrl + Enter でも保存。';
+}
+let draftLoaded = false;
 async function renderWrite() {
   const ta = $('cardNew');
-  if (!ta.value) { ta.value = (await store.getMeta(DRAFT)) || ''; grow(ta); }
+  if (!draftLoaded) {
+    draftLoaded = true;
+    let d = await store.getMeta(DRAFT);
+    if (typeof d === 'string') d = {text: d};                 // v0.1 の書きかけ（本文だけ）
+    if (d) {
+      if (!ta.value) ta.value = d.text || '';
+      $('newAuthor').value = d.source?.author || ''; $('newTitle').value = d.source?.title || ''; $('newLocator').value = d.source?.locator || '';
+      setNewKind(d.kind === 'quote' ? 'quote' : 'thought');
+    }
+    grow(ta);
+  }
   const cards = (await allCards()).slice(0, 5), ul = $('recentList'); ul.replaceChildren();
   for (const c of cards) ul.append(cardItem(c));
   $('recentEmpty').hidden = cards.length > 0;
 }
 function cardItem(c) {
-  const li = el('li'); li.append(cardLink(c));
+  const li = el('li', null, isQuote(c) ? 'quote' : ''), a = cardLink(c);
+  if (isQuote(c)) a.prepend(el('span', '引用', 'qtag'));
+  li.append(a);
   const rest = restOf(c); if (rest) li.append(el('p', [...rest].slice(0, 90).join('') + ([...rest].length > 90 ? '…' : ''), 's'));
+  if (isQuote(c) && sourceText(c.source)) li.append(el('span', sourceText(c.source), 'src'));
   const meta = el('small', when(c.created) + (c.links.length ? ' · 関係 ' + c.links.length : ''));
   for (const f of c.folders) meta.append(' ', el('span', f, 'fold'));
   li.append(meta);
@@ -209,30 +234,33 @@ function cardItem(c) {
 async function addCard() {
   const text = $('cardNew').value.trim();
   if (!text) { status('本文が空です', true); $('cardNew').focus(); return; }
-  const c = newCard(text);
+  const c = newCard(text, newKind === 'quote' ? {kind: 'quote', source: newSource()} : {});
   try { if (!(await store.put('cards', c, {touch: false}))) throw Error('書けない'); }
   catch { status('保存できませんでした。本文は画面に残っています。', true); return; }
   $('cardNew').value = ''; grow($('cardNew'));
-  await store.setMeta(DRAFT, '');
+  await keepDraft();
   await backup.markChanged();
-  status('一枚保存しました · ' + new Date().toLocaleTimeString('ja-JP', {hour: '2-digit', minute: '2-digit'}));
+  status((newKind === 'quote' ? '引用を一枚保存しました' : '一枚保存しました') + ' · ' + new Date().toLocaleTimeString('ja-JP', {hour: '2-digit', minute: '2-digit'}));
   await renderWrite(); await renderAlert();
   $('cardNew').focus({preventScroll: true});
 }
+for (const b of document.querySelectorAll('[data-screen=write] .kinds button')) b.onclick = () => { setNewKind(b.dataset.kind); queueDraft(); $('cardNew').focus({preventScroll: true}); };
+for (const id of ['newAuthor', 'newTitle', 'newLocator']) $(id).oninput = queueDraft;
 $('cardAdd').onclick = addCard;
 $('cardNew').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); addCard(); } });
-$('cardNew').oninput = () => { grow($('cardNew')); clearTimeout(draftTimer); draftTimer = setTimeout(keepDraft, 400); };
+$('cardNew').oninput = () => { grow($('cardNew')); queueDraft(); };
 
 // ---- ARCHIVE：一覧・検索・タイムライン -------------------------------------
-const UNFILED = '\u0000unfiled';
+const UNFILED = '\u0000unfiled', QUOTES = '\u0000quotes';
 let folderFilter = '', searchTimer = 0;
-const inFolder = (c, f) => f === UNFILED ? !c.folders.length : c.folders.some(x => x === f || x.startsWith(f + '/'));
+const inFolder = (c, f) => f === QUOTES ? isQuote(c) : f === UNFILED ? !c.folders.length : c.folders.some(x => x === f || x.startsWith(f + '/'));
 async function renderArchive() {
   const cards = await allCards();
   const folders = [...new Set(cards.flatMap(c => c.folders.flatMap(f => f.split('/').map((_, i, a) => a.slice(0, i + 1).join('/')))))].sort((a, b) => a.localeCompare(b, 'ja'));
-  if (folderFilter && folderFilter !== UNFILED && !folders.includes(folderFilter)) folderFilter = '';
+  if (folderFilter && folderFilter !== UNFILED && folderFilter !== QUOTES && !folders.includes(folderFilter)) folderFilter = '';
   const chips = $('folderChips'); chips.replaceChildren();
   const chip = (label, v) => { const b = el('button', label, 'tag'); b.dataset.f = v; b.setAttribute('aria-pressed', String(v === folderFilter)); chips.append(b); };
+  if (cards.some(isQuote)) chip('引用', QUOTES);
   if (cards.length) chip('未分類', UNFILED);
   for (const f of folders) chip(f, f);
   const q = $('q').value;
@@ -257,6 +285,8 @@ const cardEd = editor({
   copy: c => ({...c, text: c.text + '\n（競合コピー ' + new Date().toLocaleTimeString('ja-JP', {hour: '2-digit', minute: '2-digit'}) + '）'}),
   load: async c => {
     $('cardText').value = c.text; $('cardFolders').value = c.folders.join(' '); $('cardConceived').value = c.conceived;
+    $('cardAuthor').value = c.source?.author || ''; $('cardTitleSrc').value = c.source?.title || ''; $('cardLocator').value = c.source?.locator || '';
+    showCardKind(c.kind);
     requestAnimationFrame(() => grow($('cardText')));
     await renderCardSide();
   },
@@ -305,6 +335,18 @@ async function renderRevs() {
   for (const r of revs) { const d = el('details', null, 'rev'); d.append(el('summary', when(r.created) + ' の本文（' + when(r.updated) + ' に書き換え）'), el('pre', r.text)); box.append(d); }
   $('revEmpty').hidden = revs.length > 0;
 }
+function showCardKind(k) {
+  const q = k === 'quote';
+  for (const b of document.querySelectorAll('[data-screen=card] .kinds button')) b.setAttribute('aria-pressed', String(b.dataset.kind === (q ? 'quote' : 'thought')));
+  $('cardSource').hidden = !q; $('cardTextLabel').textContent = q ? '引用する一節' : '本文';
+  document.querySelector('[data-screen=card]').classList.toggle('quote-mode', q);
+}
+for (const b of document.querySelectorAll('[data-screen=card] .kinds button')) b.onclick = () => {
+  if (!cardEd.rec || (cardEd.rec.kind || 'thought') === b.dataset.kind) return;
+  cardEd.rec.kind = b.dataset.kind; showCardKind(b.dataset.kind); cardEd.change(true);
+};
+const setSource = () => { cardEd.rec.source = {author: $('cardAuthor').value.trim(), title: $('cardTitleSrc').value.trim(), locator: $('cardLocator').value.trim()}; cardEd.change(); };
+for (const id of ['cardAuthor', 'cardTitleSrc', 'cardLocator']) $(id).oninput = setSource;
 $('cardText').oninput = () => { cardEd.rec.text = $('cardText').value; grow($('cardText')); cardEd.change(); };
 $('cardFolders').oninput = () => { cardEd.rec.folders = parseFolders($('cardFolders').value); cardEd.change(); };
 $('cardConceived').onchange = () => { cardEd.rec.conceived = $('cardConceived').value; cardEd.change(true); };
@@ -365,7 +407,12 @@ async function renderWork() {
   const ol = $('sections'); ol.replaceChildren();
   w.sections.forEach((s, i) => {
     const li = el('li'); li.append(el('span', '§' + (i + 1), 'no'));
-    for (const id of s.cards) { const c = byId.get(id), a = el('a', c ? c.text.trim() : '（削除されたカード）', 'c' + (c ? '' : ' gone')); if (c) a.href = '#card/' + id; li.append(a); }
+    for (const id of s.cards) {
+      const c = byId.get(id), a = el('a', c ? c.text.trim() : '（削除されたカード）', 'c' + (c ? '' : ' gone') + (isQuote(c) ? ' quote' : ''));
+      if (c) a.href = '#card/' + id;
+      if (isQuote(c) && sourceText(c.source)) a.append(el('span', sourceText(c.source), 'src'));
+      li.append(a);
+    }
     const ops = el('div', null, 'ops');
     const op = (label, fn, dis = false) => { const b = el('button', label); b.disabled = dis; b.onclick = () => { fn(); workEd.change(true); renderWork(); }; ops.append(b); };
     op('↑', () => w.sections.splice(i - 1, 0, ...w.sections.splice(i, 1)), i === 0);
@@ -445,6 +492,8 @@ async function renderDiscover() {
     ['反論・矛盾が向けられたカード', targets.size, ''],
     ['どの篇にも入っていないカード', cards.filter(c => !used.has(c.id)).length, ''],
     ['推敲から生まれた問い', cards.filter(c => c.origin).length, ''],
+    ['引用カード', cards.filter(isQuote).length, '#archive/quotes'],
+    ['出典が未記入の引用', cards.filter(c => isQuote(c) && !sourceText(c.source)).length, '#archive/quotes'],
   ];
   const ul = $('discoverList'); ul.replaceChildren();
   for (const [label, n, href] of rows) { const li = el('li'); const a = el(href ? 'a' : 'span', label); if (href) a.href = href; li.append(a, el('small', n + '件')); ul.append(li); }

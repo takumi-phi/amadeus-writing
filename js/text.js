@@ -1,15 +1,24 @@
 // 文章の変換。DOMにもIndexedDBにも依存しない純粋関数（tests/text.js で試す）
-import {cardTitle} from './schema.js';
+import {cardTitle, sourceText, isQuote} from './schema.js';
 
 const day = t => t ? new Date(t).toLocaleString('ja-JP', {year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
 
 // 節番号は篇の並びから振る（§1, §2 …）。カードの識別番号は固定のまま
-export const sectionText = (sec, byId) => sec.cards.map(id => byId.get(id)?.text.trim() ?? '（削除されたカード）').join('\n\n');
+// 引用カードは引用と分かる形にする：文章では「…」（出典）、Markdown では引用ブロックと出典
+export function cardBody(c, md = false) {
+  if (!c) return '（削除されたカード）';
+  const t = c.text.trim();
+  if (!isQuote(c)) return t;
+  const src = sourceText(c.source);
+  if (md) return t.split('\n').map(l => '> ' + l).join('\n') + (src ? '\n>\n> —— ' + src : '');
+  return '「' + t + '」' + (src ? '（' + src + '）' : '');
+}
+export const sectionText = (sec, byId, md = false) => sec.cards.map(id => cardBody(byId.get(id), md)).join('\n\n');
 
 // 断章版：節番号を振って並べる
 export function fragmentsMarkdown(work, byId) {
   const out = ['# ' + (work.title || '無題の篇'), ''];
-  work.sections.forEach((s, i) => out.push('§' + (i + 1), '', sectionText(s, byId), ''));
+  work.sections.forEach((s, i) => out.push('§' + (i + 1), '', sectionText(s, byId, true), ''));
   return out.join('\n').trimEnd() + '\n';
 }
 
@@ -28,9 +37,10 @@ export function cardsMarkdown(cards, byId) {
   for (const c of [...cards].sort((a, b) => a.created.localeCompare(b.created))) {
     out.push('## ' + cardTitle(c, 60), '');
     const meta = ['ID ' + c.id.slice(0, 8), '作成 ' + day(c.created)];
+    if (isQuote(c)) meta.unshift('引用');
     if (c.conceived) meta.push('着想 ' + day(c.conceived));
     if (c.folders.length) meta.push('フォルダ ' + c.folders.join(' '));
-    out.push('<small>' + meta.join(' · ') + '</small>', '', c.text.trim(), '');
+    out.push('<small>' + meta.join(' · ') + '</small>', '', cardBody(c, true), '');
     for (const l of c.links) out.push('- ' + l.type + ' → ' + (byId.get(l.to) ? cardTitle(byId.get(l.to), 40) : '（削除されたカード）'));
     if (c.links.length) out.push('');
   }
@@ -58,6 +68,6 @@ export function splitText(text, mode) {
 // 検索：空白区切りの語をすべて含むカード（本文・フォルダ）
 export function matchCard(c, q) {
   const terms = String(q).toLowerCase().split(/\s+/).filter(Boolean);
-  const hay = (c.text + '\n' + c.folders.join(' ')).toLowerCase();
+  const hay = (c.text + '\n' + c.folders.join(' ') + '\n' + sourceText(c.source)).toLowerCase();
   return terms.every(t => hay.includes(t));
 }

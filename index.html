@@ -47,6 +47,17 @@
   <!-- 起動演出のあとに最初に出る画面：フォルダも題名も選ばず、本文だけで一枚書ける（第2号・第5号議案） -->
   <section class="screen" data-screen="write" hidden>
     <h1>WRITE</h1>
+    <div class="row seg kinds" role="group" aria-label="カードの種類">
+      <button id="kindThought" data-kind="thought" aria-pressed="true">思索</button>
+      <button id="kindQuote" data-kind="quote" aria-pressed="false">引用</button>
+    </div>
+    <div id="newSource" class="source-fields" hidden>
+      <div class="row">
+        <input id="newAuthor" placeholder="著者" aria-label="著者">
+        <input id="newTitle" placeholder="書名・論文名" aria-label="書名・論文名">
+        <input id="newLocator" placeholder="頁・節（例：p.12、§43）" aria-label="頁・節" class="loc">
+      </div>
+    </div>
     <textarea id="cardNew" rows="8" placeholder="いま考えていること" aria-label="新しいカード"></textarea>
     <div class="row write-row">
       <span class="muted small" id="cardNewHint">本文だけで保存できる。⌘/Ctrl + Enter でも保存。</span>
@@ -88,8 +99,20 @@
       <p id="cardConflictMsg"></p>
       <div class="actions"><button id="cardConflictRetry" class="primary" hidden>もう一度保存</button><button id="cardConflictCopy" class="primary">別のカードとして保存</button><button id="cardConflictReload">最新を開き直す</button><button id="cardConflictLeave" class="danger" hidden>入力を破棄して移動</button></div>
     </div>
-    <label for="cardText">本文</label>
+    <div class="row seg kinds" role="group" aria-label="カードの種類">
+      <button id="cardKindThought" data-kind="thought" aria-pressed="true">思索</button>
+      <button id="cardKindQuote" data-kind="quote" aria-pressed="false">引用</button>
+    </div>
+    <label for="cardText" id="cardTextLabel">本文</label>
     <textarea id="cardText" rows="8"></textarea>
+    <div id="cardSource" class="source-fields" hidden>
+      <label for="cardAuthor">出典</label>
+      <div class="row">
+        <input id="cardAuthor" placeholder="著者" aria-label="著者">
+        <input id="cardTitleSrc" placeholder="書名・論文名" aria-label="書名・論文名">
+        <input id="cardLocator" placeholder="頁・節" aria-label="頁・節" class="loc">
+      </div>
+    </div>
     <p class="muted small" id="cardOrigin" hidden></p>
     <label for="cardFolders">フォルダ（空白区切り・任意。/ で階層）</label>
     <input id="cardFolders" autocapitalize="off" autocorrect="off" placeholder="未分類のままでよい">
@@ -222,7 +245,7 @@
       <dt>保存</dt><dd id="setStorage"></dd>
       <dt>永続化</dt><dd id="setPersist"></dd>
       <dt>動き</dt><dd id="setMotion"></dd>
-      <dt>版</dt><dd>v0.1.1（カード・断章集と随筆・版の履歴・取り込み）</dd>
+      <dt>版</dt><dd>v0.2.0（カード・引用カード・断章集と随筆・版の履歴・取り込み）</dd>
     </dl>
   </section>
 </main>

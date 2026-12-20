@@ -23,9 +23,10 @@
 ブラウザ内（IndexedDB `amadeus-writing`）。外部へは何も送らない（CSP で通信先なし）。
 編集画面の保存は Amadeus の紅莉栖班レビュー A-R01・A-R02・A-R04 の修正と同じ規則（版の照合、競合時は保存せず退避、書けない入力が残る間は移動を止める）。
 
-JSON形式（schema 1）：`{app: 'amadeus-writing', schema: 1, exported, data: {cards, revisions, works}, deleted: {ストア名: [{id, deleted}]}}`
+JSON形式（schema 2）：`{app: 'amadeus-writing', schema: 2, exported, data: {cards, revisions, works}, deleted: {ストア名: [{id, deleted}]}}`
 
-- `cards`：`{id, created, updated, text, conceived, folders[], links[{type, to, at}], origin{workId, quote}|null}`
+- `cards`：`{id, created, updated, text, kind（'thought' 思索 | 'quote' 引用）, source{author, title, locator}, conceived, folders[], links[{type, to, at}], origin{workId, quote}|null}`
+- schema 1（v0.1）のバックアップも読める（カードはすべて思索として扱う）
 - `revisions`：書き換える前の本文 `{id, cardId, created（旧版の更新日時）, updated（書き換えた日時）, text}`
 - `works`：`{id, created, updated, title, sections[{id, cards[]}], draft, draftAt, draftFrom[]}`
 
