@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#0b0b0e"/>
+  <!-- 書きためたカードの束（後ろの二枚は信号線と同じ深紅の線） -->
+  <g fill="none" stroke="#b3122e" stroke-width="9">
+    <rect x="150" y="118" width="210" height="270" transform="rotate(-14 255 253)"/>
+    <rect x="150" y="118" width="210" height="270" transform="rotate(-6 255 253)"/>
+  </g>
+  <!-- いちばん手前の一枚：塗りつぶした深紅に白い W -->
+  <rect x="162" y="128" width="210" height="270" fill="#b3122e"/>
+  <text x="267" y="313" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="150" fill="#ecebe8">W</text>
+  <!-- 左から入る信号線と結節点（Amadeus の起動演出と同じ意匠） -->
+  <path d="M40 263 H162" stroke="#b3122e" stroke-width="9"/>
+  <circle cx="162" cy="263" r="13" fill="#e0334f"/>
+</svg>
