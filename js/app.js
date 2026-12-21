@@ -2,7 +2,7 @@ import * as store from './store.js';
 import * as backup from './backup.js';
 import {LINK_TYPES, newCard, newWork, cardTitle, parseFolders, sourceText, isQuote, uid, now} from './schema.js';
 import {SPLASH, BRANCH} from './config.js';
-import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard} from './text.js';
+import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard, booksFrom, findBook} from './text.js';
 
 const $ = id => document.getElementById(id);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -191,7 +191,52 @@ $('branches').addEventListener('keydown', e => {
 // 引用の出典は保存後も残す（同じ文献から続けて引くため）
 const DRAFT = 'writeDraft';
 let draftTimer = 0, newKind = 'thought';
-const newSource = () => ({author: $('newAuthor').value.trim(), title: $('newTitle').value.trim(), locator: $('newLocator').value.trim()});
+// ---- 出典の入力：過去に引用した書籍から著者・出版社を自動で入れる ----------------------
+// 書名が過去の引用と一致したら、著者・出版社を補う（空欄か、前に自動で入れた値のままの欄だけ。手で直した値は上書きしない）。
+// 「過去に引用した書籍から選ぶ」を使ったときは三つとも入れ替える
+let books = [];
+async function loadBooks() {
+  books = booksFrom(await store.getAll('cards'));
+  const uniq = k => [...new Set(books.map(b => b[k]).filter(Boolean))];
+  $('bookTitles').replaceChildren(...books.map(b => new Option(b.title)));
+  $('bookAuthors').replaceChildren(...uniq('author').map(v => new Option(v)));
+  $('bookPublishers').replaceChildren(...uniq('publisher').map(v => new Option(v)));
+  for (const id of ['newBook', 'cardBook']) {
+    $(id).replaceChildren(new Option('過去に引用した書籍から選ぶ（' + books.length + '冊）', ''), ...books.map(b => new Option(b.title + (b.author ? '｜' + b.author : '') + (b.publisher ? '｜' + b.publisher : ''), b.title)));
+    $(id).hidden = !books.length;
+  }
+}
+function sourceForm(ids, onChange) {
+  const f = k => $(ids[k]);
+  let auto = {author: '', publisher: ''};
+  const apply = (b, force) => {
+    let n = 0;
+    for (const k of ['author', 'publisher']) {
+      const cur = f(k).value.trim();
+      if (force ? cur !== b[k] : b[k] && cur !== b[k] && (!cur || cur === auto[k])) { f(k).value = b[k]; n++; }
+    }
+    auto = {author: b.author, publisher: b.publisher};
+    return n;
+  };
+  f('title').addEventListener('input', () => {
+    const b = findBook(books, f('title').value);
+    if (b && apply(b, false)) status('過去の引用から著者・出版社を入れました');
+    onChange();
+  });
+  f('book').onchange = () => {
+    const b = books.find(x => x.title === f('book').value);
+    f('book').value = '';
+    if (!b) return;
+    f('title').value = b.title; apply(b, true); onChange();
+    status('「' + b.title + '」の書籍情報を入れました');
+    f('locator').focus({preventScroll: true});
+  };
+  for (const k of ['author', 'publisher', 'locator']) f(k).addEventListener('input', onChange);
+  return {read: () => ({author: f('author').value.trim(), title: f('title').value.trim(), publisher: f('publisher').value.trim(), locator: f('locator').value.trim()}),
+    fill: s => { for (const k of ['author', 'title', 'publisher', 'locator']) f(k).value = s?.[k] || ''; auto = {author: '', publisher: ''}; }};
+}
+const newForm = sourceForm({title: 'newTitle', author: 'newAuthor', publisher: 'newPublisher', locator: 'newLocator', book: 'newBook'}, () => queueDraft());
+const newSource = () => newForm.read();
 const keepDraft = () => { clearTimeout(draftTimer); draftTimer = 0; return store.setMeta(DRAFT, {text: $('cardNew').value, kind: newKind, source: newSource()}).catch(() => {}); };
 const queueDraft = () => { clearTimeout(draftTimer); draftTimer = setTimeout(keepDraft, 400); };
 function setNewKind(k) {
@@ -211,11 +256,12 @@ async function renderWrite() {
     if (typeof d === 'string') d = {text: d};                 // v0.1 の書きかけ（本文だけ）
     if (d) {
       if (!ta.value) ta.value = d.text || '';
-      $('newAuthor').value = d.source?.author || ''; $('newTitle').value = d.source?.title || ''; $('newLocator').value = d.source?.locator || '';
+      newForm.fill(d.source);
       setNewKind(d.kind === 'quote' ? 'quote' : 'thought');
     }
     grow(ta);
   }
+  await loadBooks();
   const cards = (await allCards()).slice(0, 5), ul = $('recentList'); ul.replaceChildren();
   for (const c of cards) ul.append(cardItem(c));
   $('recentEmpty').hidden = cards.length > 0;
@@ -245,7 +291,6 @@ async function addCard() {
   $('cardNew').focus({preventScroll: true});
 }
 for (const b of document.querySelectorAll('[data-screen=write] .kinds button')) b.onclick = () => { setNewKind(b.dataset.kind); queueDraft(); $('cardNew').focus({preventScroll: true}); };
-for (const id of ['newAuthor', 'newTitle', 'newLocator']) $(id).oninput = queueDraft;
 $('cardAdd').onclick = addCard;
 $('cardNew').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); addCard(); } });
 $('cardNew').oninput = () => { grow($('cardNew')); queueDraft(); };
@@ -285,7 +330,7 @@ const cardEd = editor({
   copy: c => ({...c, text: c.text + '\n（競合コピー ' + new Date().toLocaleTimeString('ja-JP', {hour: '2-digit', minute: '2-digit'}) + '）'}),
   load: async c => {
     $('cardText').value = c.text; $('cardFolders').value = c.folders.join(' '); $('cardConceived').value = c.conceived;
-    $('cardAuthor').value = c.source?.author || ''; $('cardTitleSrc').value = c.source?.title || ''; $('cardLocator').value = c.source?.locator || '';
+    await loadBooks(); cardForm.fill(c.source);
     showCardKind(c.kind);
     requestAnimationFrame(() => grow($('cardText')));
     await renderCardSide();
@@ -345,8 +390,8 @@ for (const b of document.querySelectorAll('[data-screen=card] .kinds button')) b
   if (!cardEd.rec || (cardEd.rec.kind || 'thought') === b.dataset.kind) return;
   cardEd.rec.kind = b.dataset.kind; showCardKind(b.dataset.kind); cardEd.change(true);
 };
-const setSource = () => { cardEd.rec.source = {author: $('cardAuthor').value.trim(), title: $('cardTitleSrc').value.trim(), locator: $('cardLocator').value.trim()}; cardEd.change(); };
-for (const id of ['cardAuthor', 'cardTitleSrc', 'cardLocator']) $(id).oninput = setSource;
+const cardForm = sourceForm({title: 'cardTitleSrc', author: 'cardAuthor', publisher: 'cardPublisher', locator: 'cardLocator', book: 'cardBook'},
+  () => { if (cardEd.rec) { cardEd.rec.source = cardForm.read(); cardEd.change(); } });
 $('cardText').oninput = () => { cardEd.rec.text = $('cardText').value; grow($('cardText')); cardEd.change(); };
 $('cardFolders').oninput = () => { cardEd.rec.folders = parseFolders($('cardFolders').value); cardEd.change(); };
 $('cardConceived').onchange = () => { cardEd.rec.conceived = $('cardConceived').value; cardEd.change(true); };

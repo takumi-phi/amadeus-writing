@@ -34,10 +34,31 @@ const {serve, launch, ok, finish, watch, noSplash} = require('./helpers.js');
   const thought = cs.find(c => c.text.startsWith('使用とは'));
   ok(thought.kind === 'thought' && !thought.source.title, '思索に戻すと出典は付かない');
 
+  // 過去に引用した書籍：書名を入れると著者・出版社が入る
+  await p.click('#kindQuote');
+  await p.fill('#newTitle', ''); await p.fill('#newAuthor', ''); await p.fill('#newPublisher', ''); await p.fill('#newLocator', '');
+  await p.fill('#newTitle', '論理哲学論考'); await p.fill('#newAuthor', 'ウィトゲンシュタイン'); await p.fill('#newPublisher', '岩波文庫'); await p.fill('#newLocator', '7');
+  await p.fill('#cardNew', '語りえぬものについては、沈黙しなければならない。'); await p.click('#cardAdd');
+  await p.waitForFunction(() => document.querySelectorAll('#recentList li').length === 4);
+  ok((await all()).find(c => c.text.startsWith('語りえぬ')).source.publisher === '岩波文庫', '出版社も保存');
+  ok(await p.locator('#newBook').isVisible() && await p.locator('#newBook option').count() === 3, '過去に引用した書籍（2冊）から選べる');
+  await p.fill('#newTitle', ''); await p.fill('#newAuthor', ''); await p.fill('#newPublisher', '');
+  await p.locator('#newTitle').pressSequentially('論理哲学論考');
+  ok(await p.inputValue('#newAuthor') === 'ウィトゲンシュタイン' && await p.inputValue('#newPublisher') === '岩波文庫', '書名を入れると著者・出版社が自動で入る');
+  ok((await p.textContent('#status')).includes('過去の引用から'), '自動で入れたことを知らせる');
+  await p.fill('#newPublisher', '光文社古典新訳文庫');
+  await p.fill('#newTitle', '論理哲学論考 '); await p.dispatchEvent('#newTitle', 'input');
+  ok(await p.inputValue('#newPublisher') === '光文社古典新訳文庫', '手で直した出版社は上書きしない');
+  await p.selectOption('#newBook', '哲学探究');
+  ok(await p.inputValue('#newTitle') === '哲学探究' && await p.inputValue('#newAuthor') === 'ウィトゲンシュタイン' && await p.inputValue('#newPublisher') === '', '一覧から選ぶと書籍情報を入れ替える');
+  ok(await p.evaluate(() => document.activeElement.id) === 'newLocator', '選んだあとは頁・節の欄へ');
+  ok(await p.locator('#bookTitles option').count() === 2, '書名の入力候補');
+  await p.click('#kindThought');
+
   // ARCHIVE の「引用」で絞り込み・出典で検索
   await p.goto(url + '#archive'); await p.waitForSelector('[data-screen=archive]:not([hidden])');
   await p.click('#folderChips .tag:has-text("引用")'); await p.waitForTimeout(300);
-  ok(await p.locator('#timeline li').count() === 2, 'ARCHIVE：引用だけに絞り込める');
+  ok(await p.locator('#timeline li').count() === 3, 'ARCHIVE：引用だけに絞り込める');
   await p.click('#folderChips .tag:has-text("引用")');
   await p.fill('#q', '哲学探究'); await p.waitForTimeout(300);
   ok(await p.locator('#timeline li').count() === 2, '出典の書名でも検索できる');

@@ -52,9 +52,13 @@
       <button id="kindQuote" data-kind="quote" aria-pressed="false">引用</button>
     </div>
     <div id="newSource" class="source-fields" hidden>
+      <select id="newBook" class="book-pick" aria-label="過去に引用した書籍から選ぶ" hidden></select>
       <div class="row">
-        <input id="newAuthor" placeholder="著者" aria-label="著者">
-        <input id="newTitle" placeholder="書名・論文名" aria-label="書名・論文名">
+        <input id="newTitle" placeholder="書名・論文名" aria-label="書名・論文名" list="bookTitles" autocomplete="off">
+        <input id="newAuthor" placeholder="著者" aria-label="著者" list="bookAuthors" autocomplete="off">
+      </div>
+      <div class="row">
+        <input id="newPublisher" placeholder="出版社" aria-label="出版社" list="bookPublishers" autocomplete="off">
         <input id="newLocator" placeholder="頁・節（例：p.12、§43）" aria-label="頁・節" class="loc">
       </div>
     </div>
@@ -106,10 +110,14 @@
     <label for="cardText" id="cardTextLabel">本文</label>
     <textarea id="cardText" rows="8"></textarea>
     <div id="cardSource" class="source-fields" hidden>
-      <label for="cardAuthor">出典</label>
+      <label for="cardTitleSrc">出典</label>
+      <select id="cardBook" class="book-pick" aria-label="過去に引用した書籍から選ぶ" hidden></select>
       <div class="row">
-        <input id="cardAuthor" placeholder="著者" aria-label="著者">
-        <input id="cardTitleSrc" placeholder="書名・論文名" aria-label="書名・論文名">
+        <input id="cardTitleSrc" placeholder="書名・論文名" aria-label="書名・論文名" list="bookTitles" autocomplete="off">
+        <input id="cardAuthor" placeholder="著者" aria-label="著者" list="bookAuthors" autocomplete="off">
+      </div>
+      <div class="row">
+        <input id="cardPublisher" placeholder="出版社" aria-label="出版社" list="bookPublishers" autocomplete="off">
         <input id="cardLocator" placeholder="頁・節" aria-label="頁・節" class="loc">
       </div>
     </div>
@@ -245,9 +253,10 @@
       <dt>保存</dt><dd id="setStorage"></dd>
       <dt>永続化</dt><dd id="setPersist"></dd>
       <dt>動き</dt><dd id="setMotion"></dd>
-      <dt>版</dt><dd>v0.2.0（カード・引用カード・断章集と随筆・版の履歴・取り込み）</dd>
+      <dt>版</dt><dd>v0.2.1（カード・引用カード（出典の自動入力）・断章集と随筆・版の履歴・取り込み）</dd>
     </dl>
   </section>
 </main>
+<datalist id="bookTitles"></datalist><datalist id="bookAuthors"></datalist><datalist id="bookPublishers"></datalist>
 </body>
 </html>

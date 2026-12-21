@@ -71,3 +71,20 @@ export function matchCard(c, q) {
   const hay = (c.text + '\n' + c.folders.join(' ') + '\n' + sourceText(c.source)).toLowerCase();
   return terms.every(t => hay.includes(t));
 }
+
+// 過去に引用した書籍の一覧：書名ごとにまとめ、著者・出版社は直近の引用で記入されていた値を使う。直近に使った順
+const key = t => String(t || '').trim().toLowerCase();
+export function booksFrom(cards) {
+  const m = new Map();
+  for (const c of [...cards].filter(isQuote).sort((a, b) => (a.updated || '').localeCompare(b.updated || ''))) {
+    const s = c.source || {}, k = key(s.title);
+    if (!k) continue;
+    const b = m.get(k) || {title: s.title.trim(), author: '', publisher: '', used: '', count: 0};
+    if ((s.author || '').trim()) b.author = s.author.trim();
+    if ((s.publisher || '').trim()) b.publisher = s.publisher.trim();
+    b.title = s.title.trim(); b.used = c.updated || b.used; b.count++;
+    m.set(k, b);
+  }
+  return [...m.values()].sort((a, b) => b.used.localeCompare(a.used));
+}
+export const findBook = (books, title) => key(title) ? books.find(b => key(b.title) === key(title)) : undefined;

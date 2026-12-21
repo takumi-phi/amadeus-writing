@@ -34,6 +34,7 @@ details.rev pre,.preview{white-space:pre-wrap;overflow-wrap:anywhere;font:inheri
 .kinds{margin:0 0 10px}
 .kinds button{min-width:84px}
 .source-fields .row{margin:0 0 8px}
+.book-pick{margin:0 0 8px;color:var(--muted)}
 .source-fields .row>input{min-width:120px}
 .source-fields .row>input.loc{flex:0 1 160px}
 .quote-mode #cardNew,.quote-mode #cardText{border-left:3px solid var(--accent);font-family:"Hiragino Mincho ProN","Yu Mincho",serif}
