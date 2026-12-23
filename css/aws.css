@@ -49,12 +49,30 @@ li.quote{border-left:3px solid var(--accent);padding-left:12px}
 .reading-mode #cardNew,.reading-mode #cardText{border-left:3px solid #7fb3a6}
 li.reading{border-left:3px solid #3d5c55;padding-left:12px}
 .rtag{display:inline-block;font-size:11px;letter-spacing:.1em;color:#7fb3a6;border:1px solid #3d5c55;border-radius:4px;padding:0 6px;margin-right:6px;vertical-align:1px;font-weight:400}
-.sublinks.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 #cardNote{width:auto;margin:0 0 10px}
 .booktitle{letter-spacing:.1em;font-weight:400}
 .loc-tag{color:var(--muted);font-size:12px;margin-left:6px;font-weight:400}
+/* 系統樹：実線＝記録した関係、破線＝候補 */
+.treebar{flex-wrap:wrap}
+.treebar>select{flex:1 1 160px;min-width:0}
+.tree{margin:18px 0 0;border-top:1px solid var(--line);padding-top:14px}
+.tree ul{list-style:none;margin:0;padding:0 0 0 22px}
+.tree>ul{padding-left:0}
+.tree ul.flat{padding-left:0}
+.tree li{position:relative}
+.tree li li::before{content:"";position:absolute;left:-15px;top:0;width:12px;height:19px;border-left:1px solid var(--accent);border-bottom:1px solid var(--accent)}
+.tree li li:not(:last-child)::after{content:"";position:absolute;left:-15px;top:19px;bottom:0;border-left:1px solid var(--accent)}
+.tree li li.guess::before{border-left-style:dashed;border-bottom-style:dashed;border-color:var(--muted)}
+.tree .node{padding:5px 0 9px;overflow-wrap:anywhere}
+.tree .node>a{text-decoration:none;color:var(--fg)}
+.tree>ul>li>.node>a{font-size:17px}
+.tree .node.here{background:var(--soft);border-radius:6px;padding-left:8px;padding-right:8px}
+.tree .lt{margin-right:6px}
+.tree .node small{display:block;color:var(--muted)}
+.tree .ops{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.tree .ops select{width:auto;min-height:40px;padding:4px 8px}
+.tree .ops button{min-height:40px;padding:4px 12px;font-size:13px}
 @media (max-width:520px){
-  .sublinks.three{grid-template-columns:1fr}
   .source-fields .row>input,.source-fields .row>input.loc{flex-basis:100%}
   #cardNew{min-height:32vh}
   .write-row .small{flex-basis:100%}

@@ -84,8 +84,9 @@
       <button class="branch" data-to="build"><b>BUILD</b><span>篇を組む・断章集と随筆</span></button>
       <button class="branch" data-to="export"><b>EXPORT</b><span>Markdown・JSON・取り込み</span></button>
     </nav>
-    <div class="sublinks three">
+    <div class="sublinks">
       <a href="#" class="newslink"><b>WRITE</b><span>カードを書く</span></a>
+      <a href="#tree" class="newslink"><b>TREE</b><span>カードの系統樹</span></a>
       <a href="#discover" class="newslink"><b>DISCOVER</b><span>関連と論証の候補</span></a>
       <a href="#settings" class="newslink"><b>SETTINGS</b><span>保存・版</span></a>
     </div>
@@ -160,6 +161,8 @@
     <h2>このカードに向けられた関係</h2>
     <ul id="cardIncoming" class="rels"></ul>
 
+    <p class="actions tight"><a id="cardTree" class="newslink"><b>TREE</b><span>このカードの系統を見る</span></a></p>
+
     <h2>書き足す</h2>
     <p class="muted small">このカードへの反論・補足・具体例などを別の一枚として残す。</p>
     <textarea id="replyText" rows="3" aria-label="書き足すカード"></textarea>
@@ -231,6 +234,25 @@
     <p class="actions"><button id="deleteWork" class="danger">この篇を削除</button></p>
   </section>
 
+  <section class="screen" data-screen="tree" hidden>
+    <h1>TREE</h1>
+    <p class="muted small">どのカードからどのカードが生まれたかを、一本の樹にする。実線は記録した関係、破線は本文に共通する語からの候補。候補は「採用」すると関係として保存する。分析はこの端末の中だけで行う。</p>
+    <div class="row treebar">
+      <select id="treeLevel" aria-label="候補の出し方">
+        <option value="none">候補を出さない</option>
+        <option value="few">候補：少なめ</option>
+        <option value="normal" selected>候補：標準</option>
+        <option value="many">候補：多め</option>
+      </select>
+      <button id="treeMd">Markdown</button>
+      <button id="treeReset" hidden></button>
+    </div>
+    <p class="muted" id="treeInfo"></p>
+    <p id="treeFocus" hidden><a href="#tree">← すべての樹</a></p>
+    <div id="treeBox"></div>
+    <details class="rev" id="treeAlone" hidden><summary id="treeAloneHead"></summary><ul id="treeAloneList" class="list cards"></ul></details>
+  </section>
+
   <section class="screen" data-screen="discover" hidden>
     <h1>DISCOVER</h1>
     <p class="muted">関連カードの提案と論証候補（第2・3号議案）。AIの役割・実行場所・原稿の外部送信の範囲が未決のため、v0.1では端末内の集計だけを示す。</p>
@@ -276,7 +298,7 @@
       <dt>保存</dt><dd id="setStorage"></dd>
       <dt>永続化</dt><dd id="setPersist"></dd>
       <dt>動き</dt><dd id="setMotion"></dd>
-      <dt>版</dt><dd>v0.3.0（カード・引用カード（出典の自動入力）・点検読書・断章集と随筆・版の履歴・取り込み）</dd>
+      <dt>版</dt><dd>v0.4.0（系統樹・カード・引用カード（出典の自動入力）・点検読書・断章集と随筆・版の履歴・取り込み）</dd>
     </dl>
   </section>
 </main>

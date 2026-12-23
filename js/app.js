@@ -1,6 +1,7 @@
 import * as store from './store.js';
 import * as backup from './backup.js';
 import {LINK_TYPES, READ_TYPES, NOTE_TYPES, newCard, newWork, cardTitle, parseFolders, sourceText, isQuote, isReading, hasSource, uid, now} from './schema.js';
+import {buildTree, walk, treeMarkdown, kindLabel, pairKey} from './tree.js';
 import {SPLASH, BRANCH} from './config.js';
 import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard, booksFrom, findBook, cardsOfBook, readType, bookMarkdown} from './text.js';
 
@@ -152,6 +153,7 @@ async function route() {
     case 'card': if (cardEd.rec?.id === arg) { show('card'); break; } if (await cardEd.open(arg)) show('card'); else location.hash = '#archive'; break;
     case 'build': await renderBuild(); show('build'); break;
     case 'work': if (workEd.rec?.id === arg) { show('work'); break; } if (await workEd.open(arg)) show('work'); else location.hash = '#build'; break;
+    case 'tree': await renderTree(arg || ''); show('tree'); $('treeBox').querySelector('.here')?.scrollIntoView({block: 'center'}); break;
     case 'discover': await renderDiscover(); show('discover'); break;
     case 'export': await renderExport(); show('export'); break;
     case 'settings': await renderSettings(); show('settings'); break;
@@ -432,6 +434,7 @@ async function renderCardSide() {
   const wl = $('cardWorks'); wl.replaceChildren();
   for (const w of works) { const li = el('li'), a = el('a', w.title || '無題の篇'); a.href = '#work/' + w.id; const i = w.sections.findIndex(s => s.cards.includes(c.id)); li.append(a, el('span', '§' + (i + 1), 'muted small')); wl.append(li); }
   if (!works.length) wl.append(el('li', 'まだどの篇にも入っていない。', 'muted'));
+  $('cardTree').href = '#tree/' + c.id;
   const o = $('cardOrigin');
   if (c.origin) {
     const w = await store.get('works', c.origin.workId);
@@ -618,6 +621,63 @@ async function renderDiscover() {
   const ul = $('discoverList'); ul.replaceChildren();
   for (const [label, n, href] of rows) { const li = el('li'); const a = el(href ? 'a' : 'span', label); if (href) a.href = href; li.append(a, el('small', n + '件')); ul.append(li); }
 }
+
+// ---- TREE：系統樹 ----------------------------------------------------------
+// 「違う」とした候補は端末の設定として覚える（カードには書かないので、JSONバックアップには入らない）
+const TREE_NO = 'treeRejected', TREE_LEVEL = 'treeLevel', DEEP = 7;  // DEEP より深い枝は字下げを止め、狭い画面からはみ出させない
+let treeNow = null, treeFocus = '';
+async function renderTree(focus = treeFocus) {
+  treeFocus = focus;
+  const cards = await store.getAll('cards'), by = mapOf(cards), rejected = await store.getMeta(TREE_NO) || [];
+  const level = await store.getMeta(TREE_LEVEL); if (level) $('treeLevel').value = level;
+  const t = treeNow = buildTree(cards, {level: $('treeLevel').value, rejected});
+  const roots = focus && by.has(focus) ? t.roots.filter(r => walk(r).some(x => x.node.card.id === focus)) : t.roots;
+  $('treeInfo').textContent = !cards.length ? 'まだカードがありません。' : focus && !roots.length ? 'このカードは、まだどのカードともつながっていない。'
+    : '樹 ' + t.roots.length + ' · 確定の枝 ' + t.confirmed + ' · 候補の枝 ' + t.guessed;
+  $('treeFocus').hidden = !focus; $('treeMd').disabled = !cards.length;
+  $('treeReset').hidden = !rejected.length; $('treeReset').textContent = '外した候補を戻す（' + rejected.length + '）';
+  $('treeBox').replaceChildren(...roots.map(r => {
+    const box = el('div', null, 'tree'), ul = el('ul'), at = [ul]; box.append(ul);
+    for (const {node, depth} of walk(r)) {
+      const li = el('li', null, node.edge?.guess ? 'guess' : ''), kids = el('ul', null, depth >= DEEP ? 'flat' : '');
+      li.append(treeNode(node, by, focus)); if (node.children.length) li.append(kids);
+      at[depth].append(li); at[depth + 1] = kids;
+    }
+    return box;
+  }));
+  $('treeAlone').hidden = !!focus || !t.alone.length;
+  $('treeAloneHead').textContent = 'つながりのないカード ' + t.alone.length + '枚';
+  $('treeAloneList').replaceChildren(...[...t.alone].reverse().map(cardItem));
+}
+function treeNode(n, by, focus) {
+  const d = el('div', null, 'node' + (n.card.id === focus ? ' here' : '')), c = n.card, e = n.edge;
+  if (e) d.append(e.guess ? el('span', '候補', 'lt') : ltag(e.type));
+  if (kindLabel(c)) d.append(el('span', kindLabel(c), isQuote(c) ? 'qtag' : 'rtag'));
+  d.append(cardLink(c), el('small', when(c.created) + (n.size > 1 ? ' · ' + n.size + '枚' : '') + (e?.guess ? ' · 共通の語：' + e.words.join('・') : '')));
+  for (const x of n.cross) { const s = el('small', 'ほかの関係：' + x.type + ' → '); s.append(cardLink(by.get(x.to))); d.append(s); }
+  if (e?.guess) {
+    const ops = el('div', null, 'ops'), sel = el('select'), yes = el('button', '採用'), no = el('button', '違う');
+    sel.setAttribute('aria-label', '親のカードとの関係'); for (const t of LINK_TYPES) sel.append(new Option(t, t, false, t === '派生'));
+    yes.onclick = () => adopt(c.id, e.parent, sel.value);
+    no.onclick = async () => { await store.setMeta(TREE_NO, [...new Set([...(await store.getMeta(TREE_NO) || []), pairKey(c.id, e.parent)])]); status('この候補を外しました'); await renderTree(); };
+    ops.append(sel, yes, no); d.append(ops);
+  }
+  return d;
+}
+async function adopt(id, to, type) {
+  // 表示してから別のタブで変わっていてもよいよう、最新のカードを読み、その版を照合して関係だけを足す
+  const c = await store.get('cards', id), target = await store.get('cards', to);
+  let r = null;
+  if (c && target) {
+    try { r = await store.putIfUnchanged('cards', {...c, links: [...c.links, {type, to, at: now()}]}, c.updated); } catch { r = null; }
+  }
+  if (!r?.ok) { status('関係を保存できませんでした。もう一度試してください。', true); await renderTree(); return; }
+  await backup.markChanged();
+  status('「' + type + '」として関係を保存しました'); await renderTree(); await renderAlert();
+}
+$('treeLevel').onchange = async () => { await store.setMeta(TREE_LEVEL, $('treeLevel').value); await renderTree(); };
+$('treeReset').onclick = async () => { await store.setMeta(TREE_NO, []); status('外した候補を戻しました'); await renderTree(); };
+$('treeMd').onclick = () => { if (treeNow) backup.download(treeMarkdown(treeNow), 'aws-tree-' + backup.stamp() + '.md', 'text/markdown;charset=utf-8'); };
 
 // ---- EXPORT：JSON・Markdown・取り込み -----------------------------------------
 async function renderExport() {
