@@ -87,6 +87,7 @@
     <div class="sublinks">
       <a href="#" class="newslink"><b>WRITE</b><span>カードを書く</span></a>
       <a href="#tree" class="newslink"><b>TREE</b><span>カードの系統樹</span></a>
+      <a href="#flows" class="newslink"><b>FLOW</b><span>条件分岐で考えの先を描く</span></a>
       <a href="#discover" class="newslink"><b>DISCOVER</b><span>関連と論証の候補</span></a>
       <a href="#settings" class="newslink"><b>SETTINGS</b><span>保存・版</span></a>
     </div>
@@ -162,6 +163,7 @@
     <ul id="cardIncoming" class="rels"></ul>
 
     <p class="actions tight"><a id="cardTree" class="newslink"><b>TREE</b><span>このカードの系統を見る</span></a></p>
+    <p class="actions tight"><button id="cardFlow">このカードから FLOW を描く</button></p>
 
     <h2>書き足す</h2>
     <p class="muted small">このカードへの反論・補足・具体例などを別の一枚として残す。</p>
@@ -253,6 +255,30 @@
     <details class="rev" id="treeAlone" hidden><summary id="treeAloneHead"></summary><ul id="treeAloneList" class="list cards"></ul></details>
   </section>
 
+  <section class="screen" data-screen="flows" hidden>
+    <h1>FLOW</h1>
+    <p class="muted small">「認めるなら」「認めないなら」のように、考えの分かれ道を先に描いておく場所。</p>
+    <div class="row newdoc">
+      <input id="newFlowTitle" placeholder="問い・題（あとで変えられる）" aria-label="フローの題">
+      <button id="newFlow" class="primary">NEW</button>
+    </div>
+    <ul id="flowList" class="list"></ul>
+    <p class="muted" id="flowEmpty">まだフローがありません。</p>
+  </section>
+
+  <section class="screen" data-screen="flow" hidden>
+    <p><a href="#flows">← FLOW</a></p>
+    <div id="flowConflict" class="conflict" role="alert" hidden>
+      <p id="flowConflictMsg"></p>
+      <div class="actions"><button id="flowConflictRetry" class="primary" hidden>もう一度保存</button><button id="flowConflictCopy" class="primary">別のフローとして保存</button><button id="flowConflictReload">最新を開き直す</button><button id="flowConflictLeave" class="danger" hidden>入力を破棄して移動</button></div>
+    </div>
+    <input id="flowTitle" class="title" aria-label="フローの題" placeholder="無題のフロー">
+    <p class="muted small">一手か矢印の条件をタップして編集。<b>+</b> で次の一手、二つ目からは分岐になる。緑は実際に考えを進めた道。</p>
+    <div class="flbox" id="flBox"><div class="fc" id="fc"></div></div>
+    <p class="actions"><button id="flUndo" title="Ctrl+Z" disabled>↶ UNDO</button><button id="flRedo" title="Ctrl+Y" disabled>↷ REDO</button><button id="flRoot">+ 起点</button><button id="flMd">Markdown</button></p>
+    <p class="actions"><button id="deleteFlow" class="danger">このフローを削除</button></p>
+  </section>
+
   <section class="screen" data-screen="discover" hidden>
     <h1>DISCOVER</h1>
     <p class="muted">関連カードの提案と論証候補（第2・3号議案）。AIの役割・実行場所・原稿の外部送信の範囲が未決のため、v0.1では端末内の集計だけを示す。</p>
@@ -298,10 +324,29 @@
       <dt>保存</dt><dd id="setStorage"></dd>
       <dt>永続化</dt><dd id="setPersist"></dd>
       <dt>動き</dt><dd id="setMotion"></dd>
-      <dt>版</dt><dd>v0.4.0（系統樹・カード・引用カード（出典の自動入力）・点検読書・断章集と随筆・版の履歴・取り込み）</dd>
+      <dt>版</dt><dd>v0.5.0（フロー・系統樹・カード・引用カード（出典の自動入力）・点検読書・断章集と随筆・版の履歴・取り込み）</dd>
     </dl>
   </section>
 </main>
+
+<div class="sheet" id="flSheet" hidden role="dialog" aria-modal="true" aria-labelledby="flLoc">
+  <div class="pn">
+    <p class="muted small" id="flLoc"></p>
+    <div id="flCw"><label for="flC">矢印の条件</label>
+      <input id="flC" placeholder="例：認めるなら（空欄なら、ただの矢印）">
+      <div class="chips" id="flChips"></div></div>
+    <div id="flNw">
+      <label for="flT">一手</label>
+      <textarea id="flT" rows="2" placeholder="考え・問い・反論"></textarea>
+      <p id="flCardRow" hidden><a id="flCardLink"></a> <button id="flCardOff" class="small-btn">カードを外す</button></p>
+      <div class="row"><select id="flCard" aria-label="書いたカードから選ぶ"></select><button id="flMake">カードにする</button></div>
+      <div class="flops"><button data-fl="next">+ 次の一手</button><button data-fl="fork">⑂ 分岐を追加</button><button data-fl="jump">↩ 戻る・合流</button><button data-fl="ins">⤒ 前に挿入</button></div>
+    </div>
+    <div id="flJw"><label for="flJ">矢印の行き先</label><select id="flJ"></select></div>
+    <div class="flops"><button data-fl="up">↑ 前の枝へ</button><button data-fl="down">↓ 後の枝へ</button><button data-fl="go" id="flGo" aria-pressed="false">✓ 進んだ</button><button data-fl="del" class="danger">削除</button></div>
+    <div class="flops"><button data-fl="work" id="flWork">この道を篇にする</button><button data-fl="ok" class="primary">DONE</button></div>
+  </div>
+</div>
 <datalist id="bookTitles"></datalist><datalist id="bookAuthors"></datalist><datalist id="bookPublishers"></datalist>
 </body>
 </html>

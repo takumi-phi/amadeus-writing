@@ -4,10 +4,10 @@
 import {isDate} from './merge.js';
 
 export const APP = 'amadeus-writing';
-export const SCHEMA = 4;            // JSONバックアップの形式版。形を変えたら上げ、migrate() に変換を足す（2：引用カード kind・source、3：出典に出版社 publisher、4：点検読書カード note）
+export const SCHEMA = 5;            // JSONバックアップの形式版。形を変えたら上げ、migrate() に変換を足す（2：引用カード kind・source、3：出典に出版社 publisher、4：点検読書カード note、5：フロー flows）
 export const DB_NAME = 'amadeus-writing';
-export const DB_VERSION = 1;        // IndexedDBの版。ストアを増やしたら上げる
-export const STORES = ['cards', 'revisions', 'works']; // バックアップ・統合の対象
+export const DB_VERSION = 2;        // IndexedDBの版。ストアを増やしたら上げる（2：flows）
+export const STORES = ['cards', 'revisions', 'works', 'flows']; // バックアップ・統合の対象
 export const BACKUP_WARN_DAYS = 7;
 
 // 第2号議案：カードどうしの関係（あとから記録する）。関係を持つ側のカードに保存する
@@ -67,7 +67,20 @@ function normalizeWork(x) {
   return w;
 }
 
-export const NORMALIZE = {cards: normalizeCard, revisions: normalizeRevision, works: normalizeWork};
+// フロー：条件分岐の見通し。形は js/flow.js の冒頭を参照。IDの重複と、行き先のない「戻る・合流」は直して読む
+function normalizeFlow(x) {
+  const f = base(x), ids = new Set();
+  f.title = str(x.title);
+  const read = l => (Array.isArray(l) ? l : []).filter(n => n && typeof n === 'object' && typeof n.id === 'string' && n.id && !ids.has(n.id) && ids.add(n.id))
+    .map(n => typeof n.to === 'string' && n.to ? {id: n.id, to: n.to, c: str(n.c), g: n.g === true} : {id: n.id, t: str(n.t), card: str(n.card), c: str(n.c), g: n.g === true, k: read(n.k)});
+  const own = new Set(), note = l => l.forEach(n => { if (!n.to) { own.add(n.id); note(n.k); } });
+  const tidy = l => l.filter(n => !n.to || own.has(n.to)).map(n => n.to ? n : {...n, k: tidy(n.k)});
+  const nodes = read(x.nodes); note(nodes);
+  f.nodes = tidy(nodes).filter(n => !n.to);
+  return f;
+}
+
+export const NORMALIZE = {cards: normalizeCard, revisions: normalizeRevision, works: normalizeWork, flows: normalizeFlow};
 
 export function newCard(text, extra = {}) {
   const t = now();
@@ -76,6 +89,10 @@ export function newCard(text, extra = {}) {
 export function newWork(title = '') {
   const t = now();
   return {id: uid(), created: t, updated: t, title, sections: [], draft: '', draftAt: '', draftFrom: []};
+}
+export function newFlow(title = '', nodes = []) {
+  const t = now();
+  return {id: uid(), created: t, updated: t, title, nodes};
 }
 
 // 1行目（空行を飛ばす）を見出しとして使う
@@ -100,6 +117,7 @@ export function migrate(data) {
   if (data.schema === 1) data = {...data, schema: 2};
   if (data.schema === 2) data = {...data, schema: 3};
   if (data.schema === 3) data = {...data, schema: 4};          // 3 → 4：note がないだけ
+  if (data.schema === 4) data = {...data, schema: 5};          // 4 → 5：フローがないだけ
   if (data.schema === SCHEMA) return data;
   throw Error('対応していない形式版です（schema ' + data.schema + '）');
 }

@@ -1,14 +1,20 @@
-// すべての試験を順に実行する: node tests/all.js （text・merge以外は Playwright + Chromium が必要）
-const {spawnSync} = require('child_process'), path = require('path');
-const files = ['merge', 'text', 'smoke', 'quote', 'reading', 'tree', 'editing', 'storage'];
-const failed = [];
-for (const f of files) {
-  const r = spawnSync(process.execPath, [path.join(__dirname, f + '.js')], {encoding: 'utf8'});
-  const out = (r.stdout || '') + (r.stderr || '');
-  const fails = out.split('\n').filter(l => l.startsWith('FAIL'));
-  const passes = out.split('\n').filter(l => l.startsWith('PASS')).length;
-  console.log((r.status === 0 ? 'OK   ' : 'NG   ') + f + '.js  PASS ' + passes + (fails.length ? '  ' + fails.join(' / ') : ''));
-  if (r.status !== 0) { failed.push(f); if (!fails.length) console.log(out.slice(-800)); }
-}
-console.log(failed.length ? 'FAILURES: ' + failed.join(', ') : 'ALL OK');
-process.exit(failed.length ? 1 : 0);
+// すべての試験を同時に実行する: node tests/all.js （text・merge以外は Playwright + Chromium が必要）
+// 試験ごとに別のポートと別のブラウザを使うので互いに影響しない。同時に走らせる数は CPU の数まで（最大4）
+const {spawn} = require('child_process'), path = require('path'), os = require('os');
+const files = ['smoke', 'reading', 'flow', 'tree', 'quote', 'editing', 'storage', 'text', 'merge'];
+const failed = [], queue = [...files];
+const run = f => new Promise(done => {
+  const p = spawn(process.execPath, [path.join(__dirname, f + '.js')]); let out = '';
+  p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d);
+  p.on('close', code => {
+    const fails = out.split('\n').filter(l => l.startsWith('FAIL')), passes = out.split('\n').filter(l => l.startsWith('PASS')).length;
+    console.log((code === 0 ? 'OK   ' : 'NG   ') + f + '.js  PASS ' + passes + (fails.length ? '  ' + fails.join(' / ') : ''));
+    if (code !== 0) { failed.push(f); if (!fails.length) console.log(out.slice(-800)); }
+    done();
+  });
+});
+const worker = async () => { while (queue.length) await run(queue.shift()); };
+Promise.all(Array.from({length: Math.max(1, Math.min(4, os.cpus().length))}, worker)).then(() => {
+  console.log(failed.length ? 'FAILURES: ' + failed.join(', ') : 'ALL OK');
+  process.exit(failed.length ? 1 : 0);
+});

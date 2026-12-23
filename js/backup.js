@@ -1,5 +1,5 @@
 // F5（一部）：JSONバックアップと復元。Biblioscopeの version 付きJSONを schema 版番号付きに一般化した。
-// 形式：{app: 'amadeus-writing', schema, exported, data: {cards, revisions, works}, deleted: {ストア名: [{id, deleted}]}}
+// 形式：{app: 'amadeus-writing', schema, exported, data: {cards, revisions, works, flows}, deleted: {ストア名: [{id, deleted}]}}
 import * as store from './store.js';
 import {APP, SCHEMA, STORES, NORMALIZE, BACKUP_WARN_DAYS, migrate, now} from './schema.js';
 import {isRecord, isDate, mergeRecords} from './merge.js';

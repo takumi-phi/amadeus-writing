@@ -52,6 +52,30 @@ li.reading{border-left:3px solid #3d5c55;padding-left:12px}
 #cardNote{width:auto;margin:0 0 10px}
 .booktitle{letter-spacing:.1em;font-weight:400}
 .loc-tag{color:var(--muted);font-size:12px;margin-left:6px;font-weight:400}
+/* FLOW：緑＝実際に進めた道 */
+.sublinks>:last-child:nth-child(odd){grid-column:1/-1}
+.flbox{overflow:auto;border:1px solid var(--line);border-radius:6px;background:#060608;padding:18px;-webkit-overflow-scrolling:touch}
+.fc{position:relative;margin:auto}
+.fc svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.fc path{fill:none;stroke:var(--accent);stroke-width:1.5}.fc marker path{fill:var(--accent-hi);stroke:none}
+.fc path.go{stroke:#5fcfae;stroke-width:3}.fc marker path.go{fill:#5fcfae;stroke:none}
+.fn{position:absolute;display:block;text-align:left;padding:9px 12px;border-radius:6px;font-size:14px;line-height:1.4;overflow-wrap:anywhere;min-height:54px}
+.fn small{display:block;font-size:11px;color:var(--muted)}
+.fn.card{border-color:var(--accent);background:var(--soft)}
+.fn.go{border-color:#5fcfae;background:#0c2620}.fl.go{color:#5fcfae;font-weight:600}
+.fn.jump{border-style:dashed;background:none;color:var(--muted);min-height:44px;font-size:13px}
+.fn .em,.fl .em{color:#e9b44c;font-weight:400}
+.fl{position:absolute;padding:0 4px;min-height:0;border:0;border-radius:3px;background:#060608;font-size:13px;line-height:1.35;text-align:center;overflow-wrap:anywhere}
+.fl::after,.fp::after{content:"";position:absolute;inset:-8px -4px}
+.fp{position:absolute;width:28px;height:28px;min-width:0;min-height:0;padding:0;border-radius:50%;line-height:1;color:var(--accent-hi);border-color:var(--accent);font-size:16px}
+.flempty{text-align:center;padding:26px 8px}
+.sheet{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}
+.sheet .pn{width:min(520px,100%);max-height:92dvh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px calc(16px + env(safe-area-inset-bottom))}
+.sheet textarea{min-height:64px}
+.sheet .row{margin-top:8px}.sheet .row>select{flex:1;min-width:0}
+.flops{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.flops button{padding-inline:8px}
+#flGo[aria-pressed=true]{border-color:#5fcfae;color:#5fcfae;background:#0c2620}
+@media (max-width:760px){.sheet{align-items:flex-end}.sheet .pn{border-radius:14px 14px 0 0}}
 /* 系統樹：実線＝記録した関係、破線＝候補 */
 .treebar{flex-wrap:wrap}
 .treebar>select{flex:1 1 160px;min-width:0}

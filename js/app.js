@@ -1,7 +1,8 @@
 import * as store from './store.js';
 import * as backup from './backup.js';
-import {LINK_TYPES, READ_TYPES, NOTE_TYPES, newCard, newWork, cardTitle, parseFolders, sourceText, isQuote, isReading, hasSource, uid, now} from './schema.js';
+import {LINK_TYPES, READ_TYPES, NOTE_TYPES, newCard, newWork, newFlow, cardTitle, parseFolders, sourceText, isQuote, isReading, hasSource, uid, now} from './schema.js';
 import {buildTree, walk, treeMarkdown, kindLabel, pairKey} from './tree.js';
+import {flat, locate, pathTo, nodeText, chipsFor, setWalked, removeNode, layout, flowMarkdown, newNode} from './flow.js';
 import {SPLASH, BRANCH} from './config.js';
 import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard, booksFrom, findBook, cardsOfBook, readType, bookMarkdown} from './text.js';
 
@@ -131,8 +132,9 @@ function editor(cfg) {
 
 // ---- 経路 ---------------------------------------------------------------
 async function route() {
+  closeFlowSheet();
   const [name, arg] = location.hash.slice(1).split('/');
-  for (const [kind, ed] of [['card', cardEd], ['work', workEd]]) {
+  for (const [kind, ed] of [['card', cardEd], ['work', workEd], ['flow', flowEd]]) {
     if (ed.rec && !(name === kind && arg === ed.rec.id)) {
       if (await ed.flush() !== 'ok') { // 書けない入力が残るときは移動を取り消し、編集画面と入力を保つ
         pendingMove = location.hash || '#';
@@ -153,6 +155,8 @@ async function route() {
     case 'card': if (cardEd.rec?.id === arg) { show('card'); break; } if (await cardEd.open(arg)) show('card'); else location.hash = '#archive'; break;
     case 'build': await renderBuild(); show('build'); break;
     case 'work': if (workEd.rec?.id === arg) { show('work'); break; } if (await workEd.open(arg)) show('work'); else location.hash = '#build'; break;
+    case 'flows': await renderFlows(); show('flows'); break;
+    case 'flow': if (flowEd.rec?.id === arg) { show('flow'); break; } if (await flowEd.open(arg)) { show('flow'); renderFlow(); flowHome(); } else location.hash = '#flows'; break;
     case 'tree': await renderTree(arg || ''); show('tree'); $('treeBox').querySelector('.here')?.scrollIntoView({block: 'center'}); break;
     case 'discover': await renderDiscover(); show('discover'); break;
     case 'export': await renderExport(); show('export'); break;
@@ -679,6 +683,191 @@ $('treeLevel').onchange = async () => { await store.setMeta(TREE_LEVEL, $('treeL
 $('treeReset').onclick = async () => { await store.setMeta(TREE_NO, []); status('外した候補を戻しました'); await renderTree(); };
 $('treeMd').onclick = () => { if (treeNow) backup.download(treeMarkdown(treeNow), 'aws-tree-' + backup.stamp() + '.md', 'text/markdown;charset=utf-8'); };
 
+// ---- FLOW：条件分岐の見通し ---------------------------------------------------
+async function renderFlows() {
+  const list = (await store.getAll('flows')).sort((a, b) => b.updated.localeCompare(a.updated));
+  $('flowList').replaceChildren(...list.map(f => {
+    const li = el('li'), a = el('a', f.title || '無題のフロー'); a.href = '#flow/' + f.id;
+    li.append(a, el('small', flat(f.nodes).filter(x => !x.n.to).length + '手 · 更新 ' + when(f.updated))); return li;
+  }));
+  $('flowEmpty').hidden = list.length > 0;
+}
+async function createFlow(title, nodes = []) {
+  const f = newFlow(title, nodes);
+  try { if (!(await store.put('flows', f, {touch: false}))) throw Error(); } catch { status('フローを作れませんでした', true); return false; }
+  await backup.markChanged(); location.hash = '#flow/' + f.id; return true;
+}
+$('newFlow').onclick = async () => { if (await createFlow($('newFlowTitle').value.trim())) $('newFlowTitle').value = ''; };
+$('cardFlow').onclick = () => { const c = cardEd.rec; if (c) createFlow(cardTitle(c, 40), [newNode(uid(), {card: c.id, t: cardTitle(c, 200)})]); };
+
+// flUndo は編集前の nodes（JSON）。flFresh は「+」で置いたばかりの一手で、空のまま閉じたら消す
+let flCards = new Map(), flUndo = [], flRedo = [], flId = null, flFresh = false, flArm = false, flTB = null;
+const flowEd = editor({
+  store: 'flows', prefix: 'flow', noun: 'フロー', back: '#flows', href: id => '#flow/' + id,
+  copy: f => ({...f, title: (f.title || '無題のフロー') + '（競合コピー）'}),
+  load: async f => { closeFlowSheet(); flUndo = []; flRedo = []; $('flowTitle').value = f.title; flCards = mapOf(await allCards()); renderFlow(); },
+  other: async () => { flCards = mapOf(await allCards()); renderFlow(); },
+});
+const flSnap = () => { flUndo.push(JSON.stringify(flowEd.rec.nodes)); if (flUndo.length > 60) flUndo.shift(); flRedo = []; };
+const flSave = (immediate = true) => { flowEd.change(immediate); renderFlow(); };
+function flowMove(from, to) {
+  if (!flowEd.rec || !from.length) return;
+  to.push(JSON.stringify(flowEd.rec.nodes)); flowEd.rec.nodes = JSON.parse(from.pop()); flSave();
+}
+$('flUndo').onclick = () => flowMove(flUndo, flRedo);
+$('flRedo').onclick = () => flowMove(flRedo, flUndo);
+const flowHome = () => { const b = $('flBox'); b.scrollTop = 0; b.scrollLeft = flTB ? (b.scrollWidth - b.clientWidth) / 2 : 0; };
+const svg = (tag, at) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) e.setAttribute(k, at[k]); return e; };
+
+function renderFlow() {
+  const f = flowEd.rec, box = $('fc'); if (!f) return;
+  $('flUndo').disabled = !flUndo.length; $('flRedo').disabled = !flRedo.length;
+  const all = flat(f.nodes); $('flRoot').hidden = $('flMd').hidden = !all.length;
+  if (!all.length) {
+    const d = el('div', null, 'flempty'), b = el('button', '+ 最初の一手', 'primary'); b.id = 'flFirst'; b.onclick = () => flAdd();
+    d.append(el('p', 'まだ何もない。最初の一手を置いて、そこから枝分かれさせる。', 'muted small'), b);
+    box.style.width = box.style.height = ''; box.replaceChildren(d); return;
+  }
+  const tb = flTB = innerWidth < 761, W = tb ? 150 : 184, by = new Map(all.map(x => [x.n.id, x])), ui = new Map();
+  const s = svg('svg', {'aria-hidden': 'true'}), defs = svg('defs', {}); s.append(defs);
+  for (const [id, cls, w] of [['flA', '', 7], ['flG', 'go', 4.5]]) { const m = svg('marker', {id, viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: w, markerHeight: w, orient: 'auto'}); m.append(svg('path', {class: cls, d: 'M0 0L8 4L0 8z'})); defs.append(m); }
+  box.replaceChildren(s);
+  for (const x of all) {
+    const n = x.n, go = n.g ? ' go' : '', u = {}; ui.set(n.id, u);
+    if (x.p && (n.c || x.p.k.length > 1)) {
+      u.l = el('button', n.c || null, 'fl' + go); if (!n.c) u.l.append(el('span', '条件?', 'em'));
+      u.l.style.maxWidth = (tb ? W - 8 : 118) + 'px'; u.l.onclick = () => openFlowSheet(n.id, 'flC'); box.append(u.l);
+    }
+    if (n.to) {
+      const t = by.get(n.to), up = pathTo(f.nodes, n.id).some(q => q.id === n.to);
+      u.f = el('button', (up ? '↩ 戻る ' : '↪ 合流 ') + (t?.no ?? '?') + ' ' + [...(t ? nodeText(t.n, flCards) : '')].slice(0, 24).join(''), 'fn jump' + go);
+    } else {
+      const text = nodeText(n, flCards);
+      u.f = el('button', text || null, 'fn' + (n.card && flCards.has(n.card) ? ' card' : '') + go); if (!text) u.f.append(el('span', '一手を入力', 'em'));
+      u.f.append(el('small', x.no + (n.card ? flCards.has(n.card) ? ' · カード' : ' · 元のカードは削除済み' : '') + (n.g ? ' · ✓ 進んだ' : '')));
+      u.p = el('button', '+', 'fp'); u.p.setAttribute('aria-label', (text || '一手') + ' の次を追加'); u.p.onclick = () => flAdd(n.id); box.append(u.p);
+    }
+    u.f.dataset.fn = n.id; u.f.style.width = W + 'px'; u.f.onclick = () => openFlowSheet(n.id); box.append(u.f);
+  }
+  const size = new Map([...ui].map(([id, u]) => [id, {h: u.f.offsetHeight || 54, lw: u.l?.offsetWidth || 0, lh: u.l?.offsetHeight || 0}]));   // 大きさを測ってから並べる
+  const r = layout(f.nodes, size, W, tb), at = (e, x, y) => { if (e) { e.style.left = x + 'px'; e.style.top = y + 'px'; } };
+  for (const [id, u] of ui) { const q = r.at.get(id); at(u.f, q.x, q.y); at(u.p, q.px, q.py); at(u.l, q.lx, q.ly); }
+  for (const p of r.paths) s.append(svg('path', {class: p.go ? 'go' : '', d: p.d, 'marker-end': 'url(#' + (p.go ? 'flG' : 'flA') + ')'}));
+  box.style.width = r.width + 'px'; box.style.height = r.height + 'px';
+}
+addEventListener('resize', () => { if (flowEd.rec && $('fc').offsetParent && flTB !== innerWidth < 761) { renderFlow(); flowHome(); } });
+
+function openFlowSheet(id, focus, fresh = false) {
+  const x = locate(flowEd.rec.nodes, id); if (!x) return;
+  const n = x.n; if (!fresh) flSnap();
+  flId = id; flFresh = fresh; flArm = false;
+  $('flLoc').textContent = n.to ? '戻る・合流の矢印' : 'FLOW · ' + x.no + (x.p ? ' ← ' + (nodeText(x.p, flCards) || '一手') : ' 起点');
+  $('flCw').hidden = !x.p; $('flNw').hidden = $('flWork').hidden = !!n.to; $('flJw').hidden = !n.to;
+  $('flC').value = n.c; flSheetState();
+  if (n.to) { $('flJ').replaceChildren(...flat(flowEd.rec.nodes).filter(y => !y.n.to).map(y => new Option(y.no + '. ' + (nodeText(y.n, flCards) || '（未記入）'), y.n.id))); $('flJ').value = n.to; }
+  $('flSheet').hidden = false;
+  $(focus && x.p ? focus : n.to ? 'flJ' : n.card ? 'flCard' : 'flT').focus({preventScroll: true});
+}
+function flSheetState() {      // 編集中の一手に合わせて、カード・枝の順・候補の表示を直す
+  const x = locate(flowEd.rec.nodes, flId), n = x.n, i = x.l.indexOf(n), c = !n.to && flCards.get(n.card);
+  $('flChips').replaceChildren(...chipsFor(flowEd.rec.nodes, flId).map(t => { const b = el('button', t, 'tag'); b.setAttribute('aria-pressed', String(n.c === t)); b.onclick = () => { n.c = $('flC').value = t; flSheetState(); flSave(); }; return b; }));
+  $('flGo').setAttribute('aria-pressed', String(n.g));
+  $('flSheet').querySelector('[data-fl=up]').disabled = i === 0; $('flSheet').querySelector('[data-fl=down]').disabled = i === x.l.length - 1;
+  $('flSheet').querySelector('[data-fl=del]').textContent = '削除';
+  if (n.to) return;
+  $('flT').value = n.t; $('flT').hidden = $('flMake').hidden = !!c; $('flCardRow').hidden = !c;
+  if (c) { $('flCardLink').textContent = cardTitle(c, 60); $('flCardLink').href = '#card/' + c.id; }
+  $('flCard').replaceChildren(new Option('書いたカードから選ぶ', ''), ...[...flCards.values()].map(k => new Option(cardTitle(k, 30), k.id))); $('flCard').value = c ? c.id : '';
+}
+const flNodeNow = () => locate(flowEd.rec.nodes, flId)?.n;
+function closeFlowSheet() {
+  if (flId === null) return;
+  const x = flowEd.rec && locate(flowEd.rec.nodes, flId), id = flId; flId = null; $('flSheet').hidden = true;
+  if (!x) return;
+  const n = x.n, empty = flFresh && !n.to && !n.t.trim() && !n.card && !n.c && !n.k.length;
+  if (empty) { x.l.splice(x.l.indexOf(n), 1); flUndo.pop(); flowEd.change(true); }
+  else if (flUndo.at(-1) === JSON.stringify(flowEd.rec.nodes)) flUndo.pop();
+  renderFlow();
+  const f = $('fc').querySelector('[data-fn="' + CSS.escape(id) + '"]'); f?.scrollIntoView({block: 'nearest', inline: 'nearest'}); f?.focus({preventScroll: true});
+}
+function flAdd(parent) {
+  flSnap();
+  const nodes = flowEd.rec.nodes, l = parent ? locate(nodes, parent).n.k : nodes, n = newNode(uid());
+  l.push(n); flSave(); openFlowSheet(n.id, parent && l.length > 1 ? 'flC' : 'flT', true);
+}
+$('flRoot').onclick = () => flAdd();
+$('flowTitle').oninput = () => { flowEd.rec.title = $('flowTitle').value; flowEd.change(); };
+$('flC').oninput = () => { flNodeNow().c = $('flC').value.trim(); flSave(false); };
+$('flT').oninput = () => { flNodeNow().t = $('flT').value; flSave(false); };
+$('flJ').onchange = () => { flNodeNow().to = $('flJ').value; flSave(); };
+$('flCard').onchange = () => { const n = flNodeNow(), c = flCards.get($('flCard').value); n.card = c ? c.id : ''; if (c) n.t = cardTitle(c, 200); flSave(); flSheetState(); };
+$('flCardOff').onclick = () => { flNodeNow().card = ''; flSave(); flSheetState(); };
+// 覚え書きの一手を一枚のカードにする。手前の一手がカードなら「派生」でつなぎ、TREE にも出るようにする
+async function flToCard(n) {
+  const path = pathTo(flowEd.rec.nodes, n.id), prev = path.slice(0, -1).reverse().find(q => flCards.has(q.card));
+  const c = newCard(n.t.trim(), {links: prev ? [{type: '派生', to: prev.card, at: now()}] : []});
+  if (!(await store.put('cards', c, {touch: false}))) throw Error('書けない');
+  flCards.set(c.id, c); n.card = c.id;
+}
+$('flMake').onclick = async () => {
+  const n = flNodeNow(); if (!n.t.trim()) { status('一手が空です', true); $('flT').focus(); return; }
+  $('flMake').disabled = true;
+  try { await flToCard(n); } catch { status('カードを保存できませんでした', true); return; } finally { $('flMake').disabled = false; }
+  await backup.markChanged(); flSave(); if (flId !== null) flSheetState(); status('一手をカードにしました');
+};
+// 起点からこの一手までの道を、一手＝一節の篇にする。覚え書きの一手はカードにしてから並べる
+async function flToWork(id) {
+  const path = pathTo(flowEd.rec.nodes, id).filter(n => flCards.has(n.card) || n.t.trim());
+  if (!path.length) { status('一手が空です', true); return; }
+  const w = newWork(flowEd.rec.title);
+  try {
+    for (const n of path) if (!flCards.has(n.card)) await flToCard(n);
+    w.sections = path.map(n => ({id: uid(), cards: [n.card]}));
+    if (!(await store.put('works', w, {touch: false}))) throw Error('書けない');
+  } catch { flSave(); status('篇を作れませんでした', true); return; }
+  setWalked(flowEd.rec.nodes, id, true); flSave(); await backup.markChanged();
+  location.hash = '#work/' + w.id;
+}
+$('flSheet').addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.preventDefault(); closeFlowSheet(); }
+  if (e.key === 'Enter' && !e.isComposing) {
+    if (e.target.id === 'flC') { e.preventDefault(); if ($('flNw').hidden || $('flT').hidden) closeFlowSheet(); else $('flT').focus(); }
+    else if (e.target.id === 'flT' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); closeFlowSheet(); }
+  }
+});
+$('flSheet').addEventListener('click', async e => {
+  if (e.target === $('flSheet')) { closeFlowSheet(); return; }
+  const b = e.target.closest('[data-fl]'); if (!b) return;
+  const nodes = flowEd.rec.nodes, x = locate(nodes, flId), n = x.n, i = x.l.indexOf(n), a = b.dataset.fl;
+  // ここから先で枝を足す操作は、いまの一手を残したまま閉じてから行う
+  const leave = () => { flFresh = false; closeFlowSheet(); };
+  if (a === 'ok') closeFlowSheet();
+  if (a === 'go') { setWalked(nodes, n.id, !n.g); flSave(); flSheetState(); }
+  if (a === 'next') { leave(); flAdd(n.id); }
+  if (a === 'fork') { leave(); flSnap(); n.k.push(...(n.k.length ? [newNode(uid())] : [newNode(uid()), newNode(uid())])); flSave(); status('矢印の「条件?」と一手をタップして入力'); }
+  if (a === 'jump') { leave(); flSnap(); const j = {id: uid(), to: (x.p || n).id, c: '', g: false}; n.k.push(j); flSave(); openFlowSheet(j.id, '', true); }
+  if (a === 'ins') { leave(); flSnap(); const m = newNode(uid(), {c: n.c, k: [n]}); n.c = ''; x.l.splice(i, 1, m); flSave(); openFlowSheet(m.id, 'flT', true); }
+  if (a === 'up' || a === 'down') { const j = i + (a === 'up' ? -1 : 1); [x.l[i], x.l[j]] = [x.l[j], x.l[i]]; flSave(); flSheetState(); }
+  if (a === 'del') {
+    if (!n.to && n.k.length > 1 && !flArm) { flArm = true; b.textContent = 'この先の枝ごと削除？ もう一度'; return; }
+    flId = null; $('flSheet').hidden = true; removeNode(nodes, n.id); flSave(); status('削除しました · UNDO で戻せます');
+  }
+  if (a === 'work') { const id = n.id; leave(); await flToWork(id); }
+});
+addEventListener('keydown', e => {   // 文字を打っている欄では、ブラウザの取り消しに任せる
+  if (!location.hash.startsWith('#flow/') || flId !== null || !(e.metaKey || e.ctrlKey) || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' || k === 'y') { e.preventDefault(); if (k === 'y' || e.shiftKey) flowMove(flRedo, flUndo); else flowMove(flUndo, flRedo); }
+});
+$('flMd').onclick = () => backup.download(flowMarkdown(flowEd.rec, flCards), safe(flowEd.rec.title || '無題のフロー') + '-フロー.md', 'text/markdown;charset=utf-8');
+$('deleteFlow').onclick = async () => {
+  const f = flowEd.rec;
+  if (!f || !confirm('「' + (f.title || '無題のフロー') + '」を削除しますか？\n（カードは残る）')) return;
+  clearTimeout(flowEd.timer); if (flowEd.saving) await flowEd.saving;
+  await store.remove('flows', f.id); await backup.markChanged();
+  flowEd.close(); location.hash = '#flows';
+};
+
 // ---- EXPORT：JSON・Markdown・取り込み -----------------------------------------
 async function renderExport() {
   const s = await backup.backupState();
@@ -696,7 +885,7 @@ $('file').onchange = async () => {
   let plan;
   try { plan = await backup.planImport(await f.text()); }
   catch (e) { alert('JSONを読み込めませんでした。AWSのバックアップ形式を確認してください。\n' + e.message); return; }
-  const names = {cards: 'カード', revisions: '版', works: '篇'};
+  const names = {cards: 'カード', revisions: '版', works: '篇', flows: 'フロー'};
   let msg = plan.total + '件を読み込みます。';
   for (const [s, p] of Object.entries(plan.stores)) {
     if (!p.records.length && !p.removed) continue;
@@ -755,13 +944,14 @@ async function renderAlert() {
 async function onOtherTab(msg) {
   if (location.hash.startsWith('#card/') && cardEd.rec) return cardEd.other(msg);
   if (location.hash.startsWith('#work/') && workEd.rec) return workEd.other(msg);
+  if (location.hash.startsWith('#flow/') && flowEd.rec) return flowEd.other(msg);
   await route();
 }
-const flushAll = () => { cardEd.flush(); workEd.flush(); if (draftTimer) keepDraft(); };
+const flushAll = () => { cardEd.flush(); workEd.flush(); flowEd.flush(); if (draftTimer) keepDraft(); };
 addEventListener('pagehide', flushAll);
 document.addEventListener('visibilitychange', () => { if (document.hidden) flushAll(); });
 addEventListener('beforeunload', e => {
-  if ([cardEd, workEd].some(ed => ed.rec && ed.dirty() && ed.conflict)) { e.preventDefault(); e.returnValue = ''; }
+  if ([cardEd, workEd, flowEd].some(ed => ed.rec && ed.dirty() && ed.conflict)) { e.preventDefault(); e.returnValue = ''; }
 });
 
 // ---- A-UI-01 起動演出（?splash=1 で必ず表示） ------------------------------
