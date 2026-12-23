@@ -1,5 +1,5 @@
 // 文章の変換。DOMにもIndexedDBにも依存しない純粋関数（tests/text.js で試す）
-import {cardTitle, sourceText, isQuote} from './schema.js';
+import {cardTitle, sourceText, isQuote, isReading, hasSource, READ_TYPES} from './schema.js';
 
 const day = t => t ? new Date(t).toLocaleString('ja-JP', {year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
 
@@ -8,6 +8,10 @@ const day = t => t ? new Date(t).toLocaleString('ja-JP', {year: 'numeric', month
 export function cardBody(c, md = false) {
   if (!c) return '（削除されたカード）';
   const t = c.text.trim();
+  if (isReading(c)) {
+    const src = sourceText(c.source);
+    return md ? '**［' + c.note + '］** ' + t + (src ? '\n\n—— ' + src : '') : '［' + c.note + '］' + t + (src ? '（' + src + '）' : '');
+  }
   if (!isQuote(c)) return t;
   const src = sourceText(c.source);
   if (md) return t.split('\n').map(l => '> ' + l).join('\n') + (src ? '\n>\n> —— ' + src : '');
@@ -38,6 +42,7 @@ export function cardsMarkdown(cards, byId) {
     out.push('## ' + cardTitle(c, 60), '');
     const meta = ['ID ' + c.id.slice(0, 8), '作成 ' + day(c.created)];
     if (isQuote(c)) meta.unshift('引用');
+    if (isReading(c)) meta.unshift('点検読書・' + c.note);
     if (c.conceived) meta.push('着想 ' + day(c.conceived));
     if (c.folders.length) meta.push('フォルダ ' + c.folders.join(' '));
     out.push('<small>' + meta.join(' · ') + '</small>', '', cardBody(c, true), '');
@@ -76,7 +81,7 @@ export function matchCard(c, q) {
 const key = t => String(t || '').trim().toLowerCase();
 export function booksFrom(cards) {
   const m = new Map();
-  for (const c of [...cards].filter(isQuote).sort((a, b) => (a.updated || '').localeCompare(b.updated || ''))) {
+  for (const c of [...cards].filter(hasSource).sort((a, b) => (a.updated || '').localeCompare(b.updated || ''))) {
     const s = c.source || {}, k = key(s.title);
     if (!k) continue;
     const b = m.get(k) || {title: s.title.trim(), author: '', publisher: '', used: '', count: 0};
@@ -88,3 +93,25 @@ export function booksFrom(cards) {
   return [...m.values()].sort((a, b) => b.used.localeCompare(a.used));
 }
 export const findBook = (books, title) => key(title) ? books.find(b => key(b.title) === key(title)) : undefined;
+
+// 本ごとのカード：書名（正規化）が一致する引用・点検読書カード
+export const cardsOfBook = (cards, title) => cards.filter(c => hasSource(c) && key(c.source?.title) === key(title));
+export const readType = c => isQuote(c) ? '引用' : c.note;
+
+// 本の点検読書を Markdown にまとめる：種類ごと（要約・構成・主張・引用・概念・疑問・関連）、各種類の中は作成順
+export function bookMarkdown(book, cards) {
+  const out = ['# 『' + book.title + '』', ''];
+  const meta = [book.author, book.publisher].filter(Boolean).join('（') + (book.author && book.publisher ? '）' : '');
+  if (meta) out.push(meta, '');
+  for (const t of READ_TYPES) {
+    const list = cards.filter(c => readType(c) === t).sort((a, b) => a.created.localeCompare(b.created));
+    if (!list.length) continue;
+    out.push('## ' + t, '');
+    for (const c of list) {
+      const loc = (c.source?.locator || '').trim(), lines = c.text.trim().split('\n');
+      out.push('- ' + (t === '引用' ? '「' + lines.join('\n  ') + '」' : lines.join('\n  ')) + (loc ? '（' + loc + '）' : ''));
+    }
+    out.push('');
+  }
+  return out.join('\n');
+}

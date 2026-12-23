@@ -23,10 +23,11 @@
 ブラウザ内（IndexedDB `amadeus-writing`）。外部へは何も送らない（CSP で通信先なし）。
 編集画面の保存は Amadeus の紅莉栖班レビュー A-R01・A-R02・A-R04 の修正と同じ規則（版の照合、競合時は保存せず退避、書けない入力が残る間は移動を止める）。
 
-JSON形式（schema 3）：`{app: 'amadeus-writing', schema: 3, exported, data: {cards, revisions, works}, deleted: {ストア名: [{id, deleted}]}}`
+JSON形式（schema 4）：`{app: 'amadeus-writing', schema: 4, exported, data: {cards, revisions, works}, deleted: {ストア名: [{id, deleted}]}}`
 
 - `cards`：`{id, created, updated, text, kind（'thought' 思索 | 'quote' 引用）, source{author, title, publisher, locator}, conceived, folders[], links[{type, to, at}], origin{workId, quote}|null}`
-- schema 1（v0.1）・schema 2（v0.2.0）のバックアップも読める（schema 1 のカードは思索、schema 2 の出典は出版社が空として扱う）
+- schema 1（v0.1）・schema 2（v0.2.0）・schema 3（v0.2.1）のバックアップも読める（schema 1 のカードは思索、schema 2 の出典は出版社が空として扱う）
+- カードの kind は thought（思索）・quote（引用）・reading（点検読書）。点検読書は note に種類（要約・構成・主張・概念・疑問・関連）を持ち、出典 source に本を持つ
 - `revisions`：書き換える前の本文 `{id, cardId, created（旧版の更新日時）, updated（書き換えた日時）, text}`
 - `works`：`{id, created, updated, title, sections[{id, cards[]}], draft, draftAt, draftFrom[]}`
 

@@ -4,7 +4,7 @@
 import {isDate} from './merge.js';
 
 export const APP = 'amadeus-writing';
-export const SCHEMA = 3;            // JSONバックアップの形式版。形を変えたら上げ、migrate() に変換を足す（2：引用カード kind・source、3：出典に出版社 publisher）
+export const SCHEMA = 4;            // JSONバックアップの形式版。形を変えたら上げ、migrate() に変換を足す（2：引用カード kind・source、3：出典に出版社 publisher、4：点検読書カード note）
 export const DB_NAME = 'amadeus-writing';
 export const DB_VERSION = 1;        // IndexedDBの版。ストアを増やしたら上げる
 export const STORES = ['cards', 'revisions', 'works']; // バックアップ・統合の対象
@@ -12,7 +12,10 @@ export const BACKUP_WARN_DAYS = 7;
 
 // 第2号議案：カードどうしの関係（あとから記録する）。関係を持つ側のカードに保存する
 // カードの種類：思索（自分の文章）と引用（文献からの引用。出典を併記する）
-export const KINDS = {thought: '思索', quote: '引用'};
+export const KINDS = {thought: '思索', quote: '引用', reading: '点検読書'};
+// 点検読書カードの種類（アドラー式の点検読書の成果物と、Biblioscope の欄から）。引用は kind 'quote' として保存する
+export const READ_TYPES = ['要約', '構成', '主張', '引用', '概念', '疑問', '関連'];
+export const NOTE_TYPES = READ_TYPES.filter(t => t !== '引用');
 export const LINK_TYPES = ['補足', '反論', '派生', '具体例', '類似', '矛盾', '関係未確定'];
 
 export const uid = () => crypto.randomUUID();
@@ -31,6 +34,7 @@ function normalizeCard(x) {
   const c = base(x);
   c.text = str(x.text);
   c.kind = KINDS[x.kind] ? x.kind : 'thought';
+  c.note = c.kind === 'reading' ? (NOTE_TYPES.includes(x.note) ? x.note : '主張') : '';
   const src = x.source && typeof x.source === 'object' ? x.source : {};
   c.source = {author: str(src.author), title: str(src.title), publisher: str(src.publisher), locator: str(src.locator)};
   c.conceived = str(x.conceived);
@@ -67,7 +71,7 @@ export const NORMALIZE = {cards: normalizeCard, revisions: normalizeRevision, wo
 
 export function newCard(text, extra = {}) {
   const t = now();
-  return {id: uid(), created: t, updated: t, text, kind: 'thought', source: {author: '', title: '', publisher: '', locator: ''}, conceived: '', folders: [], links: [], origin: null, ...extra};
+  return {id: uid(), created: t, updated: t, text, kind: 'thought', note: '', source: {author: '', title: '', publisher: '', locator: ''}, conceived: '', folders: [], links: [], origin: null, ...extra};
 }
 export function newWork(title = '') {
   const t = now();
@@ -87,12 +91,15 @@ export const sourceText = s => {
   return head + (v('locator') ? (head ? ' ' : '') + v('locator') : '');
 };
 export const isQuote = c => c?.kind === 'quote';
+export const isReading = c => c?.kind === 'reading';
+export const hasSource = c => isQuote(c) || isReading(c);   // 出典（本）を持つカード
 
 // schema 1 → 2：カードに kind・source がないだけなので、正規化で思索・空の出典になる
 // schema 2 → 3：出典に publisher がないだけなので、正規化で空の出版社になる
 export function migrate(data) {
   if (data.schema === 1) data = {...data, schema: 2};
   if (data.schema === 2) data = {...data, schema: 3};
+  if (data.schema === 3) data = {...data, schema: 4};          // 3 → 4：note がないだけ
   if (data.schema === SCHEMA) return data;
   throw Error('対応していない形式版です（schema ' + data.schema + '）');
 }

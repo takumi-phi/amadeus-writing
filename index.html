@@ -50,6 +50,7 @@
     <div class="row seg kinds" role="group" aria-label="カードの種類">
       <button id="kindThought" data-kind="thought" aria-pressed="true">思索</button>
       <button id="kindQuote" data-kind="quote" aria-pressed="false">引用</button>
+      <button id="kindReading" data-kind="reading" aria-pressed="false">点検読書</button>
     </div>
     <div id="newSource" class="source-fields" hidden>
       <select id="newBook" class="book-pick" aria-label="過去に引用した書籍から選ぶ" hidden></select>
@@ -62,12 +63,14 @@
         <input id="newLocator" placeholder="頁・節（例：p.12、§43）" aria-label="頁・節" class="loc">
       </div>
     </div>
+    <div id="readTypes" class="chips rtypes" role="group" aria-label="点検読書カードの種類" hidden></div>
     <textarea id="cardNew" rows="8" placeholder="いま考えていること" aria-label="新しいカード"></textarea>
     <div class="row write-row">
       <span class="muted small" id="cardNewHint">本文だけで保存できる。⌘/Ctrl + Enter でも保存。</span>
       <button id="cardAdd" class="primary">SAVE</button>
     </div>
-    <h2>RECENT</h2>
+    <h2 id="recentHead">RECENT</h2>
+    <p class="actions tight" id="bookLinkRow" hidden><a id="bookLink" class="newslink"><b>BOOK</b><span id="bookLinkText"></span></a></p>
     <ul id="recentList" class="list cards"></ul>
     <p class="muted" id="recentEmpty">まだカードがありません。</p>
     <p class="actions tight"><a href="#archive" class="newslink"><b>ARCHIVE</b><span>すべてのカード</span></a></p>
@@ -76,15 +79,33 @@
   <section id="menu" class="screen" data-screen="menu" hidden>
     <p class="lead">SELECT A BRANCH</p>
     <nav class="branches" id="branches" aria-label="メニュー">
+      <button class="branch" data-to="read"><b>READ</b><span>点検読書・本ごとのカード</span></button>
       <button class="branch" data-to="archive"><b>ARCHIVE</b><span>カード一覧・検索・タイムライン</span></button>
       <button class="branch" data-to="build"><b>BUILD</b><span>篇を組む・断章集と随筆</span></button>
-      <button class="branch" data-to="discover"><b>DISCOVER</b><span>関連と論証の候補</span></button>
       <button class="branch" data-to="export"><b>EXPORT</b><span>Markdown・JSON・取り込み</span></button>
     </nav>
-    <div class="sublinks">
+    <div class="sublinks three">
       <a href="#" class="newslink"><b>WRITE</b><span>カードを書く</span></a>
+      <a href="#discover" class="newslink"><b>DISCOVER</b><span>関連と論証の候補</span></a>
       <a href="#settings" class="newslink"><b>SETTINGS</b><span>保存・版</span></a>
     </div>
+  </section>
+
+  <section class="screen" data-screen="read" hidden>
+    <h1>READ</h1>
+    <p class="muted small">点検読書のカードを本ごとにまとめる。書くときは WRITE の「点検読書」で、本を決めて種類を選び、書き殴る。</p>
+    <p class="actions tight"><button id="readNew" class="primary">新しい本を読む</button></p>
+    <ul id="bookList" class="list"></ul>
+    <p class="muted" id="bookEmpty">まだ点検読書・引用のカードがありません。</p>
+  </section>
+
+  <section class="screen" data-screen="book" hidden>
+    <p><a href="#read">← READ</a></p>
+    <h1 id="bookTitle" class="booktitle"></h1>
+    <p class="muted" id="bookMeta"></p>
+    <p class="actions tight"><button id="bookWrite" class="primary">この本で書く</button><button id="bookMd">Markdown</button></p>
+    <div id="bookTypes" class="chips" role="group" aria-label="種類で絞り込む"></div>
+    <div id="bookGroups"></div>
   </section>
 
   <section class="screen" data-screen="archive" hidden>
@@ -106,7 +127,9 @@
     <div class="row seg kinds" role="group" aria-label="カードの種類">
       <button id="cardKindThought" data-kind="thought" aria-pressed="true">思索</button>
       <button id="cardKindQuote" data-kind="quote" aria-pressed="false">引用</button>
+      <button id="cardKindReading" data-kind="reading" aria-pressed="false">点検読書</button>
     </div>
+    <select id="cardNote" aria-label="点検読書カードの種類" hidden></select>
     <label for="cardText" id="cardTextLabel">本文</label>
     <textarea id="cardText" rows="8"></textarea>
     <div id="cardSource" class="source-fields" hidden>
@@ -253,7 +276,7 @@
       <dt>保存</dt><dd id="setStorage"></dd>
       <dt>永続化</dt><dd id="setPersist"></dd>
       <dt>動き</dt><dd id="setMotion"></dd>
-      <dt>版</dt><dd>v0.2.1（カード・引用カード（出典の自動入力）・断章集と随筆・版の履歴・取り込み）</dd>
+      <dt>版</dt><dd>v0.3.0（カード・引用カード（出典の自動入力）・点検読書・断章集と随筆・版の履歴・取り込み）</dd>
     </dl>
   </section>
 </main>
