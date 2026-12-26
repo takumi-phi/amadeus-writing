@@ -6,7 +6,7 @@ const TOKEN = 'github_pat_TEST';
   ok(spawnSync(process.execPath, [path.join(__dirname, '../scripts/sw.mjs'), '--check']).status === 0, 'sw.js の一覧が最新（違えば npm run sw）');
   const {server, url} = await serve(), b = await launch(), errs = [];
   // 偽の GitHub。down なら電波なし
-  const gh = {down: false, private: true, file: null, puts: 0, race: null, big: false, status: 0, n: 0};
+  const gh = {down: false, private: true, file: null, puts: 0, race: null, big: false, status: 0, n: 0, hold: null};
   const enc = s => Buffer.from(s).toString('base64'), write = o => { gh.file = {sha: 's' + (++gh.n), text: typeof o === 'string' ? o : JSON.stringify(o)}; };
   const data = () => JSON.parse(gh.file.text).data;
   const device = async (opts = {}) => {
@@ -21,7 +21,10 @@ const TOKEN = 'github_pat_TEST';
       if (p === '/repos/me/notes') return j(200, {full_name: 'me/notes', private: gh.private});
       if (p.includes('/git/blobs/')) return j(200, {content: enc(gh.file.text)});
       if (!p.startsWith('/repos/me/notes/contents/')) return j(404, {});
-      if (q.method() === 'GET') return gh.file ? j(200, {sha: gh.file.sha, size: 9, content: gh.big ? '' : enc(gh.file.text)}) : j(404, {});
+      if (q.method() === 'GET') { // hold があれば、読んだ時点の中身を、放すまで返さない
+        const f = gh.file; if (gh.hold) { gh.hold.hit = true; await gh.hold.wait; }
+        return f ? j(200, {sha: f.sha, size: 9, content: gh.big ? '' : enc(f.text)}) : j(404, {});
+      }
       const body = q.postDataJSON();
       if (gh.race) { const f = gh.race; gh.race = null; f(); }
       if ((gh.file?.sha || undefined) !== body.sha) return j(409, {});
@@ -61,6 +64,27 @@ const TOKEN = 'github_pat_TEST';
   const h = await A.ctx.newPage(); watch(h, url.replace(/\/$/, ''), errs, [], ['https://api.github.com']); await h.goto(url); ok(await badge(h, '送信済み') && data().cards.length === 3, '自宅：閉じていた場合は、次に開いたときに送る');
   const n = gh.puts; await nudge(h); await badge(h, '送信済み'); await h.waitForTimeout(300); ok(gh.puts === n, '変わっていなければ送らない');
 
+  // 保存した直後に閉じる：カードを書いた瞬間に終わっても、次に開いたときに送る
+  const card = async (P, id) => P.evaluate(async id => { const s = await import('./js/store.js'), c = (await s.getAll('cards'))[0], t = new Date().toISOString(); await s.put('cards', {...c, id, text: id, created: t, updated: t}, {touch: false}); }, id);
+  await card(h, '閉じる寸前'); await h.goto(url + 'css/aws.css'); await h.goto(url);
+  ok(await until(async () => data().cards.some(c => c.id === '閉じる寸前')), '保存した直後に閉じても、次に開いたときに送る');
+  // 前の版で送り残したカード：印は「送信済み」のまま、保存先にだけない
+  await badge(h, '送信済み'); await h.goto(url + 'css/aws.css');
+  { const d = JSON.parse(gh.file.text); d.data.cards = d.data.cards.filter(c => c.id !== '閉じる寸前'); gh.file.text = JSON.stringify(d); }
+  await h.evaluate(() => new Promise((ok, ng) => { const r = indexedDB.open('amadeus-writing'); r.onerror = ng; r.onsuccess = () => { const t = r.result.transaction('meta', 'readwrite'), m = t.objectStore('meta'), g = m.get('syncState'); g.onsuccess = () => { const {v, ...old} = g.result.value; m.put({key: 'syncState', value: old}); }; t.oncomplete = () => { r.result.close(); ok(); }; }; }));
+  await h.goto(url); ok(await until(async () => data().cards.some(c => c.id === '閉じる寸前')), '前の版で送り残したカードも、更新後に送る');
+  await badge(h, '送信済み');
+  ok(await h.evaluate(async () => { // 編集・削除も、記録と同じ書き込みで印が付く。書かなかったときは付かない
+    const s = await import('./js/store.js'), mark = () => s.getMeta('lastChange'), id = '閉じる寸前 2'; let c = {...(await s.getAll('cards'))[0], id, updated: new Date().toISOString()}, m = await mark(), n;
+    const moved = async want => { n = await mark(); const r = want ? n > m : n === m; m = n; return r; };
+    await s.put('cards', c, {touch: false}); if (!await moved(true)) return false;
+    const r = await s.putIfUnchanged('cards', {...c, text: '編集'}, c.updated); if (!r.ok || !await moved(true)) return false;
+    if ((await s.putIfUnchanged('cards', c, '古い版')).ok || !await moved(false)) return false;
+    await s.remove('cards', id); return moved(true);
+  }), '編集・削除でも「変更あり」の印が同時に付く');
+  // 片付け：後の枚数の確認に影響させない
+  await h.evaluate(async () => { await (await import('./js/store.js')).remove('cards', '閉じる寸前'); }); await nudge(h); await until(async () => !data().cards.some(c => c.id === '閉じる寸前')); await badge(h, '送信済み');
+
   // 二台目
   const B = await device(), q = B.p; await q.goto(url); await write1(q, 'iPhone で書いた'); gh.big = true; await connect(q); ok(await badge(q, '送信済み') && (await all(q, 'cards')).length === 4 && data().cards.length === 4, '二台目：つなぐと両方のカードがそろう（1MB 超の読み方でも）'); gh.big = false;
   const id = (await all(h, 'cards')).find(c => c.text === '約束は行為か').id;
@@ -78,7 +102,10 @@ const TOKEN = 'github_pat_TEST';
   await h.goto(url + '#'); await h.waitForSelector('[data-screen=write]:not([hidden])'); await h.fill('#cardNew', '書きかけ'); await nudge(h);
   ok(await until(async () => (await all(h, 'cards')).some(c => c.id === 'x2')) && await h.inputValue('#cardNew') === '書きかけ', '取り込んでも書きかけは消えない');
   // 壊れたファイル・鍵切れ
-  const keep = gh.file; write('{"app":"amadeus-writing","schema":99,"data":{}}'); const bad = gh.file, before = gh.puts; await nudge(h);
+  await badge(h, '送信済み');
+  // 送受信の最中に、保存先が替わり、もう一度の合図が来る
+  let release; gh.hold = {hit: false, wait: new Promise(r => { release = r; })}; await nudge(h); await until(async () => gh.hold.hit);
+  const keep = gh.file; write('{"app":"amadeus-writing","schema":99,"data":{}}'); const bad = gh.file, before = gh.puts; await nudge(h); gh.hold = null; release();
   ok(await badge(h, '送れません') && gh.puts === before && gh.file === bad, '読めないファイルは上書きしない'); gh.file = keep;
   gh.status = 401; await nudge(h); await h.goto(url + '#settings'); ok(await until(async () => (await h.textContent('#syncInfo')).includes('期限')), '鍵切れを知らせる'); gh.status = 0;
   await h.click('#syncAuto'); ok(await until(async () => (await h.textContent('#syncAuto')).includes('オフ')), '自動を止められる');

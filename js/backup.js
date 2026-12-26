@@ -5,7 +5,7 @@ import {APP, SCHEMA, STORES, NORMALIZE, BACKUP_WARN_DAYS, migrate, now} from './
 import {isRecord, isDate, mergeRecords} from './merge.js';
 
 export const LAST_BACKUP = 'lastBackup';
-export const LAST_CHANGE = 'lastChange';
+export const LAST_CHANGE = store.LAST_CHANGE;
 
 export async function buildBackup() {
   const data = {}, deleted = {};
@@ -74,7 +74,7 @@ export async function applyImport(plan) {
 
 let onChanged = () => {};
 export const whenChanged = fn => { onChanged = fn; };       // 外部への自動保存に知らせる
-export const markChanged = async () => { await store.setMeta(LAST_CHANGE, now()); onChanged(); };
+export const markChanged = async () => { await store.markChange(); onChanged(); };
 
 // 最終書き出しからの経過日数で警告する
 export async function backupState() {
