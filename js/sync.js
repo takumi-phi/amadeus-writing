@@ -2,6 +2,8 @@
 // - 送るのは JSON バックアップと同じ形の1ファイル。過去の版は GitHub の履歴に残る
 // - 保存先がほかの端末で進んでいたら、先に統合してから送る（store.js と同じ規則：新しい方を採り、削除は復活させない）。
 //   両方で書き換えていて負けた側の内容は、カードなら「版の履歴」、篇・フローなら控えとして残す
+// - 書く直前に毎回、保存先が非公開かを確かめる。公開・確かめられないときは書かない
+// - 保存先に読めない記録が1件でもあれば、端末へ取り込まず、上書きもしない（手動の復元は、読めない分だけを飛ばす）
 // - 鍵と接続先は端末の設定（meta）にだけ置く。JSONバックアップにも送信内容にも入れない
 import * as store from './store.js';
 import {buildBackup, planImport, applyImport, LAST_BACKUP, LAST_CHANGE} from './backup.js';
@@ -52,6 +54,13 @@ async function readRemote(known) {
   return {sha: f.sha, text: fromB64(b64)};
 }
 
+// 公開のリポジトリには書かない。つないだ後に公開へ変えられることもあるので、書く直前に毎回確かめる
+async function checkPrivate() {
+  const r = await api('/repos/' + cfg.repo);
+  if (r?.private === true) return;
+  throw new SyncError(r?.private === false ? '保存先のリポジトリが公開されているため、送らずに止めました。GitHub で非公開に戻してください。' : '保存先が非公開と確かめられないため、送らずに止めました。リポジトリの名前と、鍵の対象を確かめてください。');
+}
+
 const same = (a, b) => JSON.stringify({...a, updated: ''}) === JSON.stringify({...b, updated: ''});
 // 前回送ったあとに両方で書き換えていたら、負ける側を残す。IDは元の記録と版から決めるので、繰り返しても増えない
 async function keepLosers(plan, since) {
@@ -84,6 +93,7 @@ async function exchange() {
     let merged = null;
     if (remote?.text) {
       let plan; try { plan = await planImport(remote.text); } catch (e) { throw new SyncError('保存先のファイルを読めないため、上書きせずに止めました（' + e.message + '）'); }
+      if (plan.bad) throw new SyncError('保存先に読めない記録が' + plan.bad + '件あるため、取り込みも上書きもせずに止めました。GitHub の履歴から、保存先のファイルを前の版に戻してください。');
       await keepLosers(plan, st.at);
       const news = Object.values(plan.stores).some(p => p.added || p.updated || p.removed);
       if (news) { await applyImport(plan); await pulled(); }
@@ -93,6 +103,7 @@ async function exchange() {
     if (remote && !merged && !((await store.getMeta(LAST_CHANGE) || '') > (st.change || ''))) return st;
     let sha = remote?.sha;
     if (!merged || ahead(b, merged)) {
+      await checkPrivate();
       const r = await api('/repos/' + cfg.repo + '/contents/' + FILE, {method: 'PUT', body: {message: 'AWS 自動保存 ' + at + '（カード' + b.data.cards.length + '枚）', content: toB64(JSON.stringify(b)), ...(sha ? {sha} : {})}});
       if (r === 'conflict') continue;                                 // 送る直前に別の端末が書いた。読み直して統合する
       sha = r.content.sha;
