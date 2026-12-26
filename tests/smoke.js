@@ -1,6 +1,6 @@
 // 画面の通し試験: node tests/smoke.js （要 Playwright + Chromium）
 const fs = require('fs'), os = require('os'), path = require('path');
-const {serve, launch, ok, finish, watch, noSplash} = require('./helpers.js');
+const {serve, launch, ok, finish, watch, noSplash, tall} = require('./helpers.js');
 (async () => {
   const {server, url} = await serve();
   const origin = url.replace(/\/$/, '');
@@ -73,8 +73,10 @@ const {serve, launch, ok, finish, watch, noSplash} = require('./helpers.js');
   ok((await all(p, 'cards')).find(c => c.id === c1.id).links[0].to === c2.id, '関係をつなぐ');
   await p.fill('#replyText', '対話は相互的でなければならないのか'); await p.selectOption('#replyType', '反論'); await p.click('#replyAdd');
   await p.waitForFunction(() => [...document.querySelectorAll('#cardIncoming li')].some(l => l.textContent.includes('反論')));
+  await tall(p, '.rels .small-btn', 'カード');
   ok((await all(p, 'cards')).length === 4, '書き足す：反論を別の一枚として残す');
   await p.goto(url + '#archive'); await p.waitForSelector('[data-screen=archive]:not([hidden])');
+  await tall(p, '#folderChips .tag', 'カード一覧');
   await p.click('#folderChips .tag[data-f="哲学"]'); await p.waitForTimeout(300);
   ok(await p.locator('#timeline li').count() === 1, 'フォルダの上位階層で絞り込める');
   await p.click('#folderChips .tag[data-f="哲学"]');
@@ -86,6 +88,7 @@ const {serve, launch, ok, finish, watch, noSplash} = require('./helpers.js');
   const wid = (await p.evaluate(() => location.hash)).split('/')[1];
   for (const [i, c] of [c1, c2, c3].entries()) { await p.selectOption('#addCardSel', c.id); await p.click('#addCardBtn'); await p.waitForFunction(n => document.querySelectorAll('#sections > li').length === n, i + 1); }
   ok(await p.locator('#sections > li').count() === 3, 'カードを節として加える');
+  await tall(p, '#sections .ops button', '篇');
   await p.locator('#sections > li').nth(0).getByText('次の節と結合').click(); await p.waitForTimeout(300);
   ok(await p.locator('#sections > li').count() === 2 && await p.locator('#sections > li').nth(0).locator('.c').count() === 2, '二枚で一節にする');
   await p.locator('#sections > li').nth(1).getByText('↑').click(); await p.waitForTimeout(300);

@@ -1,6 +1,6 @@
 // 系統樹の試験: node tests/tree.js （要 Playwright + Chromium）
 const fs = require('fs');
-const {serve, launch, ok, finish, watch, noSplash} = require('./helpers.js');
+const {serve, launch, ok, finish, watch, noSplash, tall} = require('./helpers.js');
 const mk = (id, text, n, links = [], x = {}) => ({id, text, created: new Date(Date.UTC(2026, 11, 20, 0, n)).toISOString(), updated: new Date(Date.UTC(2026, 11, 20, 0, n)).toISOString(), kind: 'thought', note: '', source: {author: '', title: '', publisher: '', locator: ''}, conceived: '', folders: [], origin: null, links: links.map(([type, to]) => ({type, to, at: ''})), ...x});
 const SAMPLE = [
   mk('a', '読書とは過去の哲学者との対話である', 1),
@@ -42,6 +42,7 @@ const SAMPLE = [
   await p.evaluate(async cs => { await (await import('./js/store.js')).putMany('cards', cs); }, SAMPLE);
   await p.goto(url + '#menu'); await p.click('.sublinks a[href="#tree"]'); await p.waitForSelector('[data-screen=tree]:not([hidden])');
   ok(await count('#treeBox .tree', 2) && await count('#treeBox li.guess', 2), 'MENU → TREE：樹と候補を表示');
+  await tall(p, '#treeBox li.guess select', '系統樹');
   ok((await p.textContent('#treeAloneHead')).includes('1枚'), 'つながりのないカードを別に出す');
   if (process.env.SHOT) await p.screenshot({path: process.env.SHOT, fullPage: true});
   ok((await all()).find(c => c.id === 'c').links.length === 0, '候補を見ただけではカードに書かない');

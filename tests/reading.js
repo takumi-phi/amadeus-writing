@@ -1,6 +1,6 @@
 // 点検読書の試験: node tests/reading.js （要 Playwright + Chromium）
 const fs = require('fs'), os = require('os'), path = require('path');
-const {serve, launch, ok, finish, watch, noSplash} = require('./helpers.js');
+const {serve, launch, ok, finish, watch, noSplash, tall} = require('./helpers.js');
 (async () => {
   const {server, url} = await serve();
   const origin = url.replace(/\/$/, '');
@@ -14,6 +14,7 @@ const {serve, launch, ok, finish, watch, noSplash} = require('./helpers.js');
   await p.click('#kindReading');
   ok(await p.locator('#readTypes').isVisible() && await p.locator('#readTypes .tag').count() === 7 && await p.locator('#newSource').isVisible(), '点検読書：出典欄と種類（7つ）が出る');
   ok(await p.getAttribute('#readTypes .tag[aria-pressed=true]', 'data-note') === '主張', '既定の種類は主張');
+  await tall(p, '#readTypes .tag', '点検読書');
   await p.fill('#cardNew', '発話は行為である'); await p.click('#cardAdd');
   ok((await all()).length === 0 && (await p.textContent('#status')).includes('書名'), '書名がなければ保存しない');
   await p.fill('#newTitle', '言語と行為'); await p.fill('#newAuthor', 'オースティン'); await p.fill('#newPublisher', '講談社学術文庫'); await p.fill('#newLocator', 'p.12');
@@ -54,6 +55,7 @@ const {serve, launch, ok, finish, watch, noSplash} = require('./helpers.js');
   ok(await p.textContent('#bookTitle') === '『言語と行為』' && (await p.textContent('#bookMeta')).includes('7枚'), '本の画面');
   const heads = await p.locator('#bookGroups h2').allTextContents();
   ok(heads.join() === '要約,構成,主張,引用,概念,疑問,関連', '種類ごとにまとめる（要約から）');
+  await tall(p, '#bookTypes .tag', '本ごとのカード');
   await p.click('#bookTypes .tag[data-t=疑問]');
   await p.waitForFunction(() => document.querySelectorAll('#bookGroups h2').length === 1, null, {timeout: 3000}).catch(() => {});
   ok(await p.locator('#bookGroups li').count() === 1, '種類で絞り込める');

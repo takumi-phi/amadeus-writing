@@ -1,6 +1,6 @@
 // FLOW の試験: node tests/flow.js （要 Playwright + Chromium）
 const fs = require('fs');
-const {serve, launch, ok, finish, watch, noSplash} = require('./helpers.js');
+const {serve, launch, ok, finish, watch, noSplash, tall} = require('./helpers.js');
 (async () => {
   const F = await import('../js/flow.js'), {NORMALIZE, migrate} = await import('../js/schema.js');
   const N = F.newNode, sample = () => [N('a', {t: '甲', k: [N('b', {t: '乙', c: '認めるなら', k: [N('d', {t: '丁'}), {id: 'j', to: 'a', c: 'なお疑うなら', g: false}]}), N('c', {t: '丙', c: '認めないなら'})]})];
@@ -40,8 +40,19 @@ const {serve, launch, ok, finish, watch, noSplash} = require('./helpers.js');
   ok(await count('.fn.card', 1) && (await p.textContent('.fn')).includes('読書は対話'), 'カード画面から、そのカードを起点に描く');
   await p.click('.fp'); await p.fill('#flT', '著者は返事をしない'); await p.click('[data-fl=ok]');
   await p.click('.fp >> nth=0'); ok(await p.evaluate(() => document.activeElement.id) === 'flC', '二つ目の枝は条件から');
+  await tall(p, '#flChips .tag', 'フローの編集');
   await p.click('#flChips .tag:has-text("認めないなら")'); await p.fill('#flT', '返事は本文の中にある'); await p.click('[data-fl=ok]');
   ok(await count('.fn', 3) && await count('.fl', 2) && await count('.fl .em', 1), '分岐し、条件のない枝には「条件?」');
+  for (const w of [390, 1200]) { // 縦並び・横並びの両方で、押せる範囲が44px以上あり、隣と重ならない
+    await p.setViewportSize({width: w, height: 844}); await p.waitForTimeout(400);
+    const r = await p.evaluate(() => {
+      const box = e => { const r = e.getBoundingClientRect(); if (e.matches('.fn')) return [r.left, r.top, r.right, r.bottom]; const a = getComputedStyle(e, '::after'), x = parseFloat(a.left), y = parseFloat(a.top); return [r.left + x, r.top + y, r.right - x, r.bottom - y]; };
+      const all = [...document.querySelectorAll('.fl,.fp,.fn')].map(e => ({e, b: box(e)})), hit = (a, b) => Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > .5 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > .5;
+      return {n: all.length, low: all.filter(x => x.b[3] - x.b[1] < 43.9).map(x => x.e.className + ' ' + (x.b[3] - x.b[1])), hit: all.flatMap((x, i) => all.slice(i + 1).filter(y => x.e.matches('.fl') !== y.e.matches('.fl') && hit(x.b, y.b)).map(y => x.e.className + '×' + y.e.className))};
+    });
+    ok(r.n > 5 && !r.low.length && !r.hit.length, w + 'px：フロー図の押せる範囲は44px以上で、札が隣と重ならない ' + [...r.low, ...r.hit].join('、'));
+  }
+  await p.setViewportSize({width: 390, height: 844}); await p.waitForTimeout(400);
   await p.click('.fl:has(.em)'); ok((await p.textContent('#flChips .tag')) === '認めるなら', '対になる条件が先頭');
   await p.click('#flChips .tag >> nth=0'); await p.click('[data-fl=jump]');
   await p.click('[data-fl=ok]'); ok(await count('.fn.jump', 1) && (await p.textContent('.fn.jump')).includes('戻る 1'), '戻る・合流の矢印');
