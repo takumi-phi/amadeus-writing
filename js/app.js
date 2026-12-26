@@ -3,6 +3,7 @@ import * as backup from './backup.js';
 import {LINK_TYPES, READ_TYPES, NOTE_TYPES, newCard, newWork, newFlow, cardTitle, parseFolders, sourceText, isQuote, isReading, hasSource, uid, now} from './schema.js';
 import {buildTree, walk, treeMarkdown, kindLabel, pairKey} from './tree.js';
 import {flat, locate, pathTo, nodeText, chipsFor, setWalked, removeNode, layout, flowMarkdown, newNode} from './flow.js';
+import * as sync from './sync.js';
 import {SPLASH, BRANCH} from './config.js';
 import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard, booksFrom, findBook, cardsOfBook, readType, bookMarkdown} from './text.js';
 
@@ -928,6 +929,50 @@ async function renderSettings() {
   const p = await navigator.storage?.persisted?.().catch(() => false);
   $('setPersist').textContent = p ? '許可済み（自動削除されにくい）' : '未許可（Safariではホーム画面に追加すると通りやすい）';
   $('setMotion').textContent = reduced.matches ? '視差効果を減らす：オン（簡易遷移）' : '通常';
+  $('offlineInfo').textContent = offlineReady ? '準備完了。電波がなくても、この端末で AWS を開いて書ける。' : 'serviceWorker' in navigator ? 'まだ準備ができていない。電波のある場所で一度開き、「準備完了」に変わるのを確かめる。' : 'このブラウザでは、電波がないときに開けない。';
+  await renderSync();
+}
+
+// ---- 外部への自動保存 --------------------------------------------------------
+async function renderSync() {
+  const s = await sync.info(), b = $('syncBadge'), hm = t => new Date(t).toLocaleString('ja-JP', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+  b.hidden = !s.on; $('syncOn').hidden = !s.on; $('syncSetup').hidden = s.on || !store.storageOK;
+  const bad = s.on && s.phase === 'error', info = $('syncInfo'); info.className = bad ? 'bad' : '';
+  if (!s.on) { info.textContent = store.storageOK ? 'まだつないでいない。原稿は端末の外へ出ていない。' : '端末内に保存できないため使えない。'; return; }
+  b.className = 'sync' + (bad ? ' bad' : s.pending ? ' wait' : '');
+  b.textContent = bad ? '送れません' : s.phase === 'sending' ? '送信中…' : s.pending ? '未送信 ' + s.pending : '送信済み';
+  info.textContent = s.repo + '：' + (bad ? s.error : s.phase === 'sending' ? '送信中…' : s.pending ? '未送信 ' + s.pending + '件。' + (!s.auto ? '自動は止めてある。' : s.phase === 'offline' ? 'つながったら自動で送る。' : 'まもなく自動で送る。') : 'すべて送信済み。') + (s.last ? ' 最後に送った時刻 ' + hm(s.last) : '');
+  $('syncNow').disabled = s.phase === 'sending'; $('syncAuto').textContent = '自動：' + (s.auto ? 'オン' : 'オフ'); $('syncAuto').setAttribute('aria-pressed', String(s.auto));
+}
+$('syncConnect').onclick = async () => {
+  $('syncConnect').disabled = true; $('syncInfo').className = ''; $('syncInfo').textContent = '確かめています…';
+  try { await sync.connect($('syncRepo').value, $('syncToken').value); $('syncToken').value = ''; await renderSync(); await renderAlert(); }
+  catch (e) { $('syncInfo').className = 'bad'; $('syncInfo').textContent = e.message; }
+  finally { $('syncConnect').disabled = false; }
+};
+$('syncNow').onclick = async () => { await flushAll(); await sync.run(); await renderAlert(); };
+$('syncAuto').onclick = async () => sync.setAuto($('syncAuto').getAttribute('aria-pressed') !== 'true');
+$('syncOff').onclick = async () => { if (confirm('自動保存の接続を解除しますか？\n（端末のカードと、GitHub に送ったものは残る。鍵はこの端末から消える）')) await sync.disconnect(); };
+
+// ---- オフライン起動 ----------------------------------------------------------
+// 新しい版は、書いている途中で入れ替えない。「更新する」を押すか、アプリを閉じて開き直したときに替わる
+let offlineReady = false;
+async function startOffline() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    const reg = await navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'});
+    const offer = () => { if (reg.waiting && navigator.serviceWorker.controller) $('update').hidden = false; };
+    offer();
+    reg.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', offer); });
+    $('updateNow').onclick = async () => {
+      await flushAll();
+      navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), {once: true});
+      reg.waiting?.postMessage('use-new');
+    };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    await navigator.serviceWorker.ready; offlineReady = true;
+    if (location.hash === '#settings') await renderSettings();
+  } catch { /* 準備できなくても、オンラインではそのまま使える */ }
 }
 async function renderAlert() {
   const msgs = [];
@@ -947,7 +992,7 @@ async function onOtherTab(msg) {
   if (location.hash.startsWith('#flow/') && flowEd.rec) return flowEd.other(msg);
   await route();
 }
-const flushAll = () => { cardEd.flush(); workEd.flush(); flowEd.flush(); if (draftTimer) keepDraft(); };
+const flushAll = () => Promise.all([cardEd.flush(), workEd.flush(), flowEd.flush(), draftTimer ? keepDraft() : null]);
 addEventListener('pagehide', flushAll);
 document.addEventListener('visibilitychange', () => { if (document.hidden) flushAll(); });
 addEventListener('beforeunload', e => {
@@ -980,5 +1025,9 @@ store.onChange(onOtherTab);
 
 await store.open();
 status(store.storageOK ? '端末内保存が利用できます' : '端末内保存を確認できません。一時保存のみです', !store.storageOK);
+backup.whenChanged(sync.changed);
+startOffline();
 await Promise.all([splash(), route()]);
 if (!location.hash || location.hash === '#') $('cardNew').focus({preventScroll: true});
+// 最初の画面を出してから送り始める。ほかの端末の分を取り込んだら、開いている画面に反映する（入力中のものは替えない）
+await sync.start({notify: () => { renderSync(); }, pulled: () => onOtherTab({store: location.hash.startsWith('#work/') ? 'works' : location.hash.startsWith('#flow/') ? 'flows' : 'cards'})});

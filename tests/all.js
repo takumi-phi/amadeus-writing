@@ -1,7 +1,7 @@
 // すべての試験を同時に実行する: node tests/all.js （text・merge以外は Playwright + Chromium が必要）
 // 試験ごとに別のポートと別のブラウザを使うので互いに影響しない。同時に走らせる数は CPU の数まで（最大4）
 const {spawn} = require('child_process'), path = require('path'), os = require('os');
-const files = ['smoke', 'reading', 'flow', 'tree', 'quote', 'editing', 'storage', 'text', 'merge'];
+const files = ['smoke', 'reading', 'flow', 'tree', 'quote', 'editing', 'storage', 'offline', 'update', 'text', 'merge'];
 const failed = [], queue = [...files];
 const run = f => new Promise(done => {
   const p = spawn(process.execPath, [path.join(__dirname, f + '.js')]); let out = '';

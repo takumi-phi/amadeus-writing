@@ -3,7 +3,9 @@
 - 要件の正本は Notion「AWS｜Amadeus Writing System 開発企画書（草案）」と「AWS｜第1回開発会議 議事録」。範囲外の機能を足さない。
 - Amadeus（takumi-phi/amadeus）とは独立したアプリ。Amadeus 側のコード・データには手を入れない（2026-12-20 拓未決定「企画書どおり」）。
 - 見た目は Amadeus を踏襲する（css/style.css は Amadeus から複製、AWS固有は css/aws.css）。起動演出のあとは WRITE（カード入力）を出し、ほかの機能は MENU に入れる（拓未決定）。
-- ビルドなし・外部ライブラリなし・外部通信なし。AIへの原稿送信はしない（未決）。CSP を緩めない。
+- ビルドなし・外部ライブラリなし。AIへの原稿送信はしない（未決）。
+- 外部通信は、拓未が設定した GitHub の非公開リポジトリへの自動保存（`js/sync.js`、`api.github.com` だけ）に限る（2026-12-26 拓未決定）。CSP をこれ以上緩めない。鍵をログ・バックアップ・送信内容に入れない。
+- **index.html・js・css・icons・manifest を直したら `npm run sw` を実行し、`sw.js` も一緒にコミットする。** 忘れると、オフライン対応済みの端末に更新が届かない（`tests/offline.js` が見つける）。
 - 原稿データ・JSONバックアップをコミットしない。
 - データの形を変えたら `js/schema.js` の `SCHEMA` と `migrate()`、README の JSON形式を更新する。
 - 変更したら `npm test` を通す。入力欄16px以上・iPhone幅で横はみ出しなしを保つ。

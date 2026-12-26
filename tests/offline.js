@@ -1,0 +1,92 @@
+// オフライン起動と外部への自動保存の試験: node tests/offline.js （要 Playwright + Chromium）。GitHub は偽物で受ける
+const {spawnSync} = require('child_process'), path = require('path');
+const {serve, launch, ok, finish, watch, noSplash} = require('./helpers.js');
+const TOKEN = 'github_pat_TEST';
+(async () => {
+  ok(spawnSync(process.execPath, [path.join(__dirname, '../scripts/sw.mjs'), '--check']).status === 0, 'sw.js の一覧が最新（違えば npm run sw）');
+  const {server, url} = await serve(), b = await launch(), errs = [];
+  // 偽の GitHub。down なら電波なし
+  const gh = {down: false, private: true, file: null, puts: 0, race: null, big: false, status: 0, n: 0};
+  const enc = s => Buffer.from(s).toString('base64'), write = o => { gh.file = {sha: 's' + (++gh.n), text: typeof o === 'string' ? o : JSON.stringify(o)}; };
+  const data = () => JSON.parse(gh.file.text).data;
+  const device = async (opts = {}) => {
+    const ctx = await b.newContext({viewport: {width: 390, height: 844}, ...opts}); await noSplash(ctx);
+    await ctx.route('https://api.github.com/**', async r => {
+      const q = r.request(), p = new URL(q.url()).pathname, cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*'};
+      if (gh.down) return r.abort('internetdisconnected');
+      const j = (status, o) => r.fulfill({status, headers: cors, contentType: 'application/json', body: JSON.stringify(o)});
+      if (q.method() === 'OPTIONS') return r.fulfill({status: 204, headers: cors});
+      if (gh.status) return j(gh.status, {});
+      if (q.headers().authorization !== 'Bearer ' + TOKEN) return j(401, {});
+      if (p === '/repos/me/notes') return j(200, {full_name: 'me/notes', private: gh.private});
+      if (p.includes('/git/blobs/')) return j(200, {content: enc(gh.file.text)});
+      if (!p.startsWith('/repos/me/notes/contents/')) return j(404, {});
+      if (q.method() === 'GET') return gh.file ? j(200, {sha: gh.file.sha, size: 9, content: gh.big ? '' : enc(gh.file.text)}) : j(404, {});
+      const body = q.postDataJSON();
+      if (gh.race) { const f = gh.race; gh.race = null; f(); }
+      if ((gh.file?.sha || undefined) !== body.sha) return j(409, {});
+      gh.puts++; write(Buffer.from(body.content, 'base64').toString()); return j(200, {content: {sha: gh.file.sha}});
+    });
+    const p = await ctx.newPage(); return {ctx, p};
+  };
+  const until = async (f, ms = 6000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f().catch(() => false)) return true; await new Promise(r => setTimeout(r, 60)); } return false; };
+  const badge = (p, t) => until(async () => (await p.textContent('#syncBadge')).includes(t));
+  const write1 = async (p, t) => { await p.goto(url + '#'); await p.waitForSelector('[data-screen=write]:not([hidden])'); await p.fill('#cardNew', t); await p.click('#cardAdd'); await until(async () => await p.inputValue('#cardNew') === ''); };
+  const connect = async (p, repo = 'me/notes', token = TOKEN) => { await p.goto(url + '#settings'); await p.waitForSelector('#syncSetup:not([hidden])'); await p.fill('#syncRepo', repo); await p.fill('#syncToken', token); await p.click('#syncConnect'); };
+  const all = (p, s) => p.evaluate(async s => (await import('./js/store.js')).getAll(s), s);
+  const nudge = p => p.evaluate(() => dispatchEvent(new Event('online')));
+
+  // 筋書き：自宅で設定 → 職場でオフライン記入 → 帰宅してつながる
+  const A = await device(), p = A.p; watch(p, url.replace(/\/$/, ''), errs, [], ['https://api.github.com']);
+  await p.goto(url + '#settings');
+  ok(await until(async () => (await p.textContent('#offlineInfo')).includes('準備完了')), 'オフライン起動の準備ができる');
+  ok(await p.locator('#syncBadge').isHidden() && (await p.textContent('#syncInfo')).includes('外へ出ていない'), 'つなぐまでは何も送らない');
+  await connect(p, 'me/notes', 'ghp_x'); ok(await until(async () => (await p.textContent('#syncInfo')).includes('github_pat_')), '権限の広い鍵は受け付けない');
+  gh.private = false; await connect(p); ok(await until(async () => (await p.textContent('#syncInfo')).includes('公開されています')) && !gh.file, '公開リポジトリにはつながない');
+  gh.private = true; await connect(p, 'https://github.com/me/notes/'); ok(await badge(p, '送信済み') && gh.puts === 1, '非公開リポジトリにつなぎ、最初の控えを送る');
+  ok(!gh.file.text.includes('github_pat_') && await p.inputValue('#syncToken') === '', '鍵は送信内容に入らず、欄にも残らない');
+
+  gh.down = true; await A.ctx.setOffline(true);
+  await p.close(); const w = await A.ctx.newPage(); watch(w, url.replace(/\/$/, ''), [], [], []);
+  await w.goto(url); ok(await w.waitForSelector('[data-screen=write]:not([hidden])').then(() => true, () => false), '職場：電波なしでアプリを開き直せる');
+  await w.click('#kindReading'); await w.fill('#newTitle', '言語と行為'); await w.fill('#cardNew', '発話は行為である'); await w.click('#cardAdd'); await until(async () => (await all(w, 'cards')).length === 1);
+  await w.fill('#cardNew', '約束は行為か'); await w.click('#cardAdd'); await until(async () => (await all(w, 'cards')).length === 2);
+  ok(await badge(w, '未送信 2') && gh.puts === 1, '職場：カードは端末に保存し、「未送信 2」と出す');
+  ok(await w.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'iPhone 幅ではみ出さない');
+  if (process.env.SHOT) await w.screenshot({path: process.env.SHOT});
+  await w.close(); const h0 = await A.ctx.newPage(); await h0.goto(url); ok(await until(async () => (await all(h0, 'cards')).length === 2), '職場：閉じて開き直してもカードが残る');
+  gh.down = false; await A.ctx.setOffline(false);
+  ok(await badge(h0, '送信済み') && data().cards.length === 2 && data().cards.some(c => c.source.title === '言語と行為'), '自宅：開いたまま Wi-Fi につながると自動で送る');
+  await A.ctx.setOffline(true); gh.down = true; await write1(h0, '帰り道の一枚'); await h0.close(); gh.down = false; await A.ctx.setOffline(false);
+  const h = await A.ctx.newPage(); watch(h, url.replace(/\/$/, ''), errs, [], ['https://api.github.com']); await h.goto(url); ok(await badge(h, '送信済み') && data().cards.length === 3, '自宅：閉じていた場合は、次に開いたときに送る');
+  const n = gh.puts; await nudge(h); await badge(h, '送信済み'); await h.waitForTimeout(300); ok(gh.puts === n, '変わっていなければ送らない');
+
+  // 二台目
+  const B = await device(), q = B.p; await q.goto(url); await write1(q, 'iPhone で書いた'); gh.big = true; await connect(q); ok(await badge(q, '送信済み') && (await all(q, 'cards')).length === 4 && data().cards.length === 4, '二台目：つなぐと両方のカードがそろう（1MB 超の読み方でも）'); gh.big = false;
+  const id = (await all(h, 'cards')).find(c => c.text === '約束は行為か').id;
+  const edit = async (P, t) => { await P.goto(url + '#card/' + id); await P.waitForSelector('[data-screen=card]:not([hidden])'); await P.fill('#cardText', t); await until(async () => (await all(P, 'cards')).find(c => c.id === id).text === t); await P.waitForTimeout(100); await P.goto(url + '#menu'); };
+  gh.down = true; await edit(h, 'iPad の改稿'); await edit(q, 'iPhone の改稿'); gh.down = false;
+  await nudge(h); await until(async () => data().cards.find(c => c.id === id).text === 'iPad の改稿'); await nudge(q); await until(async () => data().cards.find(c => c.id === id).text === 'iPhone の改稿'); await nudge(h);
+  ok(await until(async () => (await all(h, 'cards')).find(c => c.id === id).text === 'iPhone の改稿') && data().revisions.some(r => r.cardId === id && r.text === 'iPad の改稿'), '両方で書き換えたら新しい方を採り、もう一方は版の履歴に残す');
+  await badge(h, '送信済み');
+  // 送る直前に割り込まれる
+  gh.race = () => { const d = JSON.parse(gh.file.text); d.data.cards.push({...d.data.cards[0], id: 'other', text: '割り込み'}); write(d); };
+  gh.down = true; await write1(h, '同時に書いた'); gh.down = false; await nudge(h);
+  ok(await until(async () => data().cards.some(c => c.text === '同時に書いた')) && data().cards.some(c => c.id === 'other'), '送る直前に割り込まれても、どちらも消さない');
+  // 入力中に取り込んでも消えない
+  { const d = JSON.parse(gh.file.text); d.data.cards.push({...d.data.cards[0], id: 'x2', text: '別の端末から'}); write(d); }
+  await h.goto(url + '#'); await h.waitForSelector('[data-screen=write]:not([hidden])'); await h.fill('#cardNew', '書きかけ'); await nudge(h);
+  ok(await until(async () => (await all(h, 'cards')).some(c => c.id === 'x2')) && await h.inputValue('#cardNew') === '書きかけ', '取り込んでも書きかけは消えない');
+  // 壊れたファイル・鍵切れ
+  const keep = gh.file; write('{"app":"amadeus-writing","schema":99,"data":{}}'); const bad = gh.file, before = gh.puts; await nudge(h);
+  ok(await badge(h, '送れません') && gh.puts === before && gh.file === bad, '読めないファイルは上書きしない'); gh.file = keep;
+  gh.status = 401; await nudge(h); await h.goto(url + '#settings'); ok(await until(async () => (await h.textContent('#syncInfo')).includes('期限')), '鍵切れを知らせる'); gh.status = 0;
+  await h.click('#syncAuto'); ok(await until(async () => (await h.textContent('#syncAuto')).includes('オフ')), '自動を止められる');
+  const m = gh.puts; await write1(h, '自動オフの一枚'); await nudge(h); await h.waitForTimeout(400); ok(gh.puts === m && await badge(h, '未送信'), '止めている間は送らない');
+  await h.goto(url + '#settings'); if (process.env.SHOT) { await h.waitForTimeout(600); await h.screenshot({path: process.env.SHOT.replace('.png', '-set.png'), fullPage: true}); }
+  await h.click('#syncNow'); ok(await until(async () => data().cards.some(c => c.text === '自動オフの一枚')), '「今すぐ送る」で送る');
+  h.on('dialog', () => {}); await h.click('#syncOff'); ok(await until(async () => await h.locator('#syncSetup').isVisible()) && await h.evaluate(async () => !(await (await import('./js/store.js')).getMeta('sync'))), '解除すると鍵が端末から消える');
+  if (process.env.SHOT) await h.screenshot({path: process.env.SHOT.replace('.png', '-setup.png'), fullPage: true});
+  const real = errs.filter(e => !/Failed to load resource/.test(e)); ok(!real.length, '例外・CSP違反・ほかへの通信なし' + (real.length ? '：' + real.join(' / ') : ''));
+  await b.close(); server.close(); finish();
+})().catch(e => { console.log('FAIL ' + e.message); process.exit(1); });

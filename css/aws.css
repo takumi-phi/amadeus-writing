@@ -52,6 +52,12 @@ li.reading{border-left:3px solid var(--ok-line,#3d5c55);padding-left:12px}
 #cardNote{width:auto;margin:0 0 10px}
 .booktitle{letter-spacing:.1em;font-weight:400}
 .loc-tag{color:var(--muted);font-size:12px;margin-left:6px;font-weight:400}
+/* 外部への自動保存 */
+.sync{flex:none;font-size:12px;color:var(--muted);text-decoration:none;white-space:nowrap;min-height:44px;display:flex;align-items:center}
+.sync.wait{color:var(--fg)}.sync.bad{color:var(--accent-hi)}
+#syncInfo{margin:8px 0}#syncInfo.bad{color:var(--accent-hi)}
+#syncSetup ol{padding-left:1.4em}
+#update button{margin-left:8px}
 /* FLOW：緑＝実際に進めた道 */
 .sublinks>:last-child:nth-child(odd){grid-column:1/-1}
 .flbox{overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--sink,#060608);padding:18px;-webkit-overflow-scrolling:touch}

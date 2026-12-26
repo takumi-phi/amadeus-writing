@@ -4,7 +4,8 @@
   "description": "AWS｜Amadeus Writing System。ビルドなしで動く。このファイルは試験用の依存だけを記す。",
   "type": "commonjs",
   "scripts": {
-    "test": "node tests/all.js"
+    "test": "node tests/all.js",
+    "sw": "node scripts/sw.mjs"
   },
   "devDependencies": {
     "playwright": "1.63.0"

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://api.github.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -40,9 +40,11 @@
 <header class="bar">
   <a href="#" class="brand" id="home" aria-label="カードを書く画面へ">AMADEUS</a>
   <span class="status" id="status" role="status" aria-live="polite"></span>
+  <a href="#settings" class="sync" id="syncBadge" hidden></a>
   <a href="#menu" class="gear" id="menuLink" aria-label="メニュー">MENU</a>
 </header>
 <div id="alert" class="alert" role="alert" hidden></div>
+<div id="update" class="alert" role="status" hidden>新しい版があります。<button id="updateNow" class="small-btn">更新する</button></div>
 
 <main>
   <!-- 起動演出のあとに最初に出る画面：フォルダも題名も選ばず、本文だけで一枚書ける（第2号・第5号議案） -->
@@ -325,8 +327,31 @@
       <dt>保存</dt><dd id="setStorage"></dd>
       <dt>永続化</dt><dd id="setPersist"></dd>
       <dt>動き</dt><dd id="setMotion"></dd>
-      <dt>版</dt><dd>v0.6.1（明るい表示・フロー・系統樹・カード・引用カード（出典の自動入力）・点検読書・断章集と随筆・版の履歴・取り込み）</dd>
+      <dt>版</dt><dd>v0.7.0（オフライン起動・外部への自動保存・明るい表示・フロー・系統樹・カード・引用カード（出典の自動入力）・点検読書・断章集と随筆・版の履歴・取り込み）</dd>
     </dl>
+
+    <h2>オフラインで使う</h2>
+    <p id="offlineInfo" class="muted"></p>
+
+    <h2>外部への自動保存</h2>
+    <p class="muted small">書いたものは、まずこの端末に保存する。電波がなければためておき、AWS を開いているときにつながれば、自分の GitHub の非公開リポジトリへ送る。iPad では、閉じている間は送れない。帰宅したら一度開く。</p>
+    <p id="syncInfo" role="status"></p>
+    <div id="syncOn" hidden>
+      <p class="actions"><button id="syncNow" class="primary">今すぐ送る</button><button id="syncAuto" aria-pressed="true"></button><button id="syncOff" class="danger">接続を解除</button></p>
+    </div>
+    <div id="syncSetup" hidden>
+      <ol class="small">
+        <li>GitHub で、原稿だけを入れる<b>非公開（Private）</b>のリポジトリを作る。</li>
+        <li><a href="https://github.com/settings/personal-access-tokens/new?name=AWS-autosave&contents=write" target="_blank" rel="noopener">鍵を作るページ</a>を開き、Repository access で「Only select repositories」を選んで、そのリポジトリ<b>一つだけ</b>を指定する。</li>
+        <li>Permissions の Contents を「Read and write」にして鍵を作り、ここに貼る。</li>
+      </ol>
+      <label for="syncRepo">リポジトリ</label>
+      <input id="syncRepo" placeholder="名前/リポジトリ名" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off">
+      <label for="syncToken">鍵</label>
+      <input id="syncToken" type="password" placeholder="github_pat_…" autocomplete="off">
+      <p class="actions"><button id="syncConnect" class="primary">つなぐ</button></p>
+      <p class="muted small">鍵はこの端末の中だけに置く。同じ takumi-phi.github.io にあるほかのアプリからも技術的には読めるので、ほかのリポジトリの権限は付けない。</p>
+    </div>
   </section>
 </main>
 

@@ -2,10 +2,9 @@
 // 手元に Playwright の Chromium がなければ CHROME_PATH=/usr/bin/google-chrome のように指定できる
 const http = require('http'), fs = require('fs'), path = require('path');
 const {chromium} = require('playwright');
-const ROOT = path.join(__dirname, '..');
 const TYPES = {'.webmanifest': 'application/manifest+json', '.png': 'image/png', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8'};
 
-async function serve() {
+async function serve(ROOT = path.join(__dirname, '..')) {
   const server = http.createServer((q, r) => {
     const u = decodeURIComponent(new URL(q.url, 'http://x').pathname);
     let f = path.join(ROOT, u);
