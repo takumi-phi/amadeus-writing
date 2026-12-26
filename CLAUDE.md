@@ -7,3 +7,4 @@
 - 原稿データ・JSONバックアップをコミットしない。
 - データの形を変えたら `js/schema.js` の `SCHEMA` と `migrate()`、README の JSON形式を更新する。
 - 変更したら `npm test` を通す。入力欄16px以上・iPhone幅で横はみ出しなしを保つ。
+- 画面の明るさは `js/theme.js`（全アプリで同じファイル）が `<html data-tone>` に入れる。明るい表示の色は `css/style.css` の末尾の `:root[data-tone=light]` に集める。色を直に書かず、`var(--名前,暗い表示の色)` で書く。直すときは全アプリをそろえる。
