@@ -8,7 +8,7 @@
 .cards .s{margin:0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .day{font-size:12px;letter-spacing:.2em;color:var(--accent-hi);margin:22px 0 0;border-bottom:1px solid var(--soft);padding-bottom:4px}
 .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:12px}
-.chips .tag{font-size:12px;min-height:32px;padding:0 10px;border-radius:14px}
+.chips .tag{font-size:12px;min-height:44px;padding:0 12px;border-radius:22px}
 .chips .tag[aria-pressed=true]{border-color:var(--accent);color:var(--accent-hi)}
 .fold{display:inline-block;font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin:2px 4px 0 0}
 .lt{display:inline-block;font-size:11px;border-radius:4px;padding:0 6px;background:var(--panel);color:var(--muted);white-space:nowrap}
@@ -28,7 +28,7 @@ details.rev pre,.preview{white-space:pre-wrap;overflow-wrap:anywhere;font:inheri
 .secs .c:first-of-type{border-top:none}
 .secs .c.gone{color:var(--muted)}
 .secs .ops{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.secs .ops button{min-height:36px;padding:4px 10px;font-size:13px}
+.secs .ops button{min-height:44px;padding:4px 10px;font-size:13px}
 .seg{margin-top:12px}
 /* 引用カード：左の深紅の罫と「引用」の札、出典を添える */
 .kinds{margin:0 0 10px}
@@ -45,7 +45,7 @@ li.quote{border-left:3px solid var(--accent);padding-left:12px}
 .secs .c.quote{border-left:3px solid var(--accent);padding-left:10px;font-family:"Hiragino Mincho ProN","Yu Mincho",serif}
 /* 点検読書 */
 .rtypes{margin:0 0 10px}
-.rtypes .tag{min-height:40px;padding:0 14px;font-size:14px}
+.rtypes .tag{min-height:44px;padding:0 14px;font-size:14px}
 .reading-mode #cardNew,.reading-mode #cardText{border-left:3px solid var(--ok,#7fb3a6)}
 li.reading{border-left:3px solid var(--ok-line,#3d5c55);padding-left:12px}
 .rtag{display:inline-block;font-size:11px;letter-spacing:.1em;color:var(--ok,#7fb3a6);border:1px solid var(--ok-line,#3d5c55);border-radius:4px;padding:0 6px;margin-right:6px;vertical-align:1px;font-weight:400}
@@ -72,7 +72,7 @@ li.reading{border-left:3px solid var(--ok-line,#3d5c55);padding-left:12px}
 .fn.jump{border-style:dashed;background:none;color:var(--muted);min-height:44px;font-size:13px}
 .fn .em,.fl .em{color:var(--note,#e9b44c);font-weight:400}
 .fl{position:absolute;padding:0 4px;min-height:0;border:0;border-radius:3px;background:var(--sink,#060608);font-size:13px;line-height:1.35;text-align:center;overflow-wrap:anywhere}
-.fl::after,.fp::after{content:"";position:absolute;inset:-8px -4px}
+.fl::after,.fp::after{content:"";position:absolute;inset:-8px -4px}.fl::after{inset:min(-8px,(100% - 44px)/2) -4px} /* 札の見た目は小さいまま、押せる範囲を高さ44pxにする */
 .fp{position:absolute;width:28px;height:28px;min-width:0;min-height:0;padding:0;border-radius:50%;line-height:1;color:var(--accent-hi);border-color:var(--accent);font-size:16px}
 .flempty{text-align:center;padding:26px 8px}
 .sheet{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}
@@ -100,8 +100,8 @@ li.reading{border-left:3px solid var(--ok-line,#3d5c55);padding-left:12px}
 .tree .lt{margin-right:6px}
 .tree .node small{display:block;color:var(--muted)}
 .tree .ops{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
-.tree .ops select{width:auto;min-height:40px;padding:4px 8px}
-.tree .ops button{min-height:40px;padding:4px 12px;font-size:13px}
+.tree .ops select{width:auto;min-height:44px;padding:4px 8px}
+.tree .ops button{min-height:44px;padding:4px 12px;font-size:13px}
 @media (max-width:520px){
   .source-fields .row>input,.source-fields .row>input.loc{flex-basis:100%}
   #cardNew{min-height:32vh}

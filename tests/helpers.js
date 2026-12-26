@@ -7,6 +7,7 @@ const TYPES = {'.webmanifest': 'application/manifest+json', '.png': 'image/png',
 async function serve(ROOT = path.join(__dirname, '..')) {
   const server = http.createServer((q, r) => {
     const u = decodeURIComponent(new URL(q.url, 'http://x').pathname);
+    if (u === '/favicon.ico') { r.statusCode = 204; return r.end(); } // CSS を直接開くとブラウザが取りに来る。遅れて届く404を画面のエラーと数えない
     let f = path.join(ROOT, u);
     if (f.startsWith(ROOT) && fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
     if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.statusCode = 404; return r.end(); }
@@ -32,4 +33,11 @@ function watch(p, origin, errs, dialogs = [], allow = []) {
 const noSplash = ctx => ctx.addInitScript(() => { try { sessionStorage.setItem('aws.splashShown', '1'); } catch {} });
 // 起動演出なしの新しい環境でページを開く
 const freshPage = async (b, opts = {}) => { const c = await b.newContext(opts); await noSplash(c); return c.newPage(); };
-module.exports = {serve, launch, ok, finish, watch, noSplash, freshPage};
+// sel が出ている画面で、見えているボタンと選択欄がすべて高さ44px以上か。動きの途中に左右されない配置上の高さを、1回でまとめて測る
+// フロー図の「＋」（.fp）と条件の札（.fl）は、見た目を小さいまま押せる範囲を ::after で広げてあるので除く（flow.js で測る）
+async function tall(p, sel, name) {
+  await p.waitForSelector(sel);
+  const r = await p.evaluate(s => ({n: document.querySelectorAll(s).length, low: [...document.querySelectorAll('button:not(.fp):not(.fl),select')].filter(e => e.offsetParent && e.offsetHeight < 44).map(e => (e.id || e.textContent.trim().slice(0, 12)) + ' ' + e.offsetHeight)}), sel);
+  ok(r.n > 0 && !r.low.length, name + '：ボタンは高さ44px以上' + (r.low.length ? '：' + r.low.join('、') : ''));
+}
+module.exports = {tall, serve, launch, ok, finish, watch, noSplash, freshPage};
