@@ -1,12 +1,14 @@
 // ブラウザ内保存（IndexedDB）。Biblioscopeの保存規則を引き継ぐ：
 // - 書き込みは記録単位。既存より新しいときだけ上書きする（別タブの新しい変更を消さない）
 // - 削除は墓標（deleted ストア）を同じトランザクションで書く。古いJSONから復活させない
+// - 「変更あり」の印（meta の lastChange）は、記録と同じトランザクションで付ける。直後に閉じても、送り残しにならない
 // - IndexedDBが使えないときはメモリ上の一時保存に切り替え、書き出しを促す
 import {accepts, mergeDeleted} from './merge.js';
 import {DB_NAME, DB_VERSION, STORES, now} from './schema.js';
 
 const META = 'meta';       // {key, value}：lastBackup など
 const DELETED = 'deleted'; // {key: 'ストア名:ID', store, id, deleted}
+export const LAST_CHANGE = 'lastChange';
 const channel = 'BroadcastChannel' in self ? new BroadcastChannel('amadeus-writing.store') : null;
 
 let db = null;
@@ -16,6 +18,16 @@ export let storageOK = true;
 const req = r => new Promise((ok, ng) => { r.onsuccess = () => ok(r.result); r.onerror = () => ng(r.error); });
 const done = tx => new Promise((ok, ng) => { tx.oncomplete = () => ok(); tx.onerror = tx.onabort = () => ng(tx.error || Error('保存を中止しました')); });
 const tkey = (store, id) => store + ':' + id;
+// 変更の印。前の印より必ず後の時刻にする（同じミリ秒の変更や、端末の時計が戻ったときも見落とさない）
+const after = (old = '') => { const t = now(); return t > old ? t : new Date(Date.parse(old) + 1).toISOString(); };
+function mark(tx) {
+  const m = tx.objectStore(META), g = m.get(LAST_CHANGE);
+  g.onsuccess = () => m.put({key: LAST_CHANGE, value: after(g.result?.value)});
+}
+export async function markChange() {
+  if (!db) { memory[META].set(LAST_CHANGE, {key: LAST_CHANGE, value: after(memory[META].get(LAST_CHANGE)?.value)}); return; }
+  const tx = db.transaction(META, 'readwrite'); mark(tx); await done(tx);
+}
 // 同じトランザクション内の2つの読み取りが揃ったら fn を呼ぶ
 function both(a, b, fn) {
   let n = 0; const go = () => { if (++n === 2) fn(a.result, b.result); };
@@ -69,12 +81,12 @@ export async function putMany(store, recs) {
     for (const r of recs) if (accepts(r, memory[store].get(r.id), memory[DELETED].get(tkey(store, r.id))?.deleted)) { memory[store].set(r.id, r); n++; }
     return n;
   }
-  const tx = db.transaction([store, DELETED], 'readwrite');
+  const tx = db.transaction([store, DELETED, META], 'readwrite');
   const os = tx.objectStore(store), ds = tx.objectStore(DELETED);
   let n = 0;
   // await を挟むとSafariの古い版でトランザクションが閉じるため、コールバックだけで読む→比べる→書く
   for (const r of recs) both(os.get(r.id), ds.get(tkey(store, r.id)), (old, tomb) => {
-    if (accepts(r, old, tomb?.deleted)) { os.put(r); n++; }
+    if (accepts(r, old, tomb?.deleted)) { os.put(r); if (!n++) mark(tx); }
   });
   await done(tx);
   if (n) channel?.postMessage({store});
@@ -93,7 +105,7 @@ export async function putIfUnchanged(store, rec, base) {
     const r = {...rec, updated: stamp()}; memory[store].set(r.id, r);
     return {ok: true, updated: r.updated};
   }
-  const tx = db.transaction([store], 'readwrite'), os = tx.objectStore(store);
+  const tx = db.transaction([store, META], 'readwrite'), os = tx.objectStore(store);
   let result;
   const g = os.get(rec.id);
   g.onsuccess = () => {
@@ -101,7 +113,7 @@ export async function putIfUnchanged(store, rec, base) {
     if (!old) { result = {ok: false, reason: 'deleted'}; return; }
     if (old.updated !== base) { result = {ok: false, reason: 'changed', current: old}; return; }
     const r = {...rec, updated: stamp()};
-    os.put(r); result = {ok: true, updated: r.updated};
+    os.put(r); mark(tx); result = {ok: true, updated: r.updated};
   };
   await done(tx);
   if (result.ok) channel?.postMessage({store, id: rec.id});
@@ -119,11 +131,14 @@ export async function removeMany(store, tombs) {
     for (const [id, t] of entries) { memory[DELETED].set(tkey(store, id), {key: tkey(store, id), store, id, deleted: t}); const r = memory[store].get(id); if (r && t >= r.updated) memory[store].delete(id); }
     return;
   }
-  const tx = db.transaction([store, DELETED], 'readwrite');
+  const tx = db.transaction([store, DELETED, META], 'readwrite');
   const os = tx.objectStore(store), ds = tx.objectStore(DELETED);
+  let n = 0;
   for (const [id, t] of entries) both(os.get(id), ds.get(tkey(store, id)), (old, tomb) => {
-    if (!tomb || t > tomb.deleted) ds.put({key: tkey(store, id), store, id, deleted: t});
-    if (old && t >= old.updated) os.delete(id);
+    const bury = !tomb || t > tomb.deleted, gone = old && t >= old.updated;
+    if (bury) ds.put({key: tkey(store, id), store, id, deleted: t});
+    if (gone) os.delete(id);
+    if ((bury || gone) && !n++) mark(tx);
   });
   await done(tx);
   channel?.postMessage({store, ids: entries.map(e => e[0])});

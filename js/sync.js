@@ -11,7 +11,9 @@ const API = 'https://api.github.com', FILE = 'amadeus-writing.json', CONFIG = 's
 const EVERY = 60000;                       // 書いてから送るまでの間、失敗したときに試し直す間隔
 const COUNTED = ['cards', 'works', 'flows'];
 
-let cfg = null, timer = 0, running = null, phase = 'idle', error = '', notify = () => {}, pulled = async () => {};
+const V = 2;                               // STATE の版。v0.7.1 までは印の付け漏れがありえたため、古ければ一度だけ保存先と突き合わせる
+
+let cfg = null, timer = 0, running = null, queued = false, phase = 'idle', error = '', notify = () => {}, pulled = async () => {};
 export const config = () => cfg && {repo: cfg.repo, auto: cfg.auto};
 
 class SyncError extends Error { constructor(m, retry = false) { super(m); this.retry = retry; } }
@@ -78,7 +80,7 @@ function ahead(local, remote) {
 
 async function exchange() {
   for (let i = 0; i < 4; i++) {
-    const st = await store.getMeta(STATE) || {}, remote = await readRemote(st.sha);
+    const st = await store.getMeta(STATE) || {}, remote = await readRemote(st.v === V ? st.sha : undefined);
     let merged = null;
     if (remote?.text) {
       let plan; try { plan = await planImport(remote.text); } catch (e) { throw new SyncError('保存先のファイルを読めないため、上書きせずに止めました（' + e.message + '）'); }
@@ -95,7 +97,7 @@ async function exchange() {
       if (r === 'conflict') continue;                                 // 送る直前に別の端末が書いた。読み直して統合する
       sha = r.content.sha;
     }
-    await store.setMeta(STATE, {sha, at, change});
+    await store.setMeta(STATE, {v: V, sha, at, change});
     await store.setMeta(LAST_BACKUP, b.exported);
     return;
   }
@@ -119,13 +121,14 @@ export function run() {
       else { phase = 'error'; error = e instanceof SyncError ? e.message : '自動保存に失敗しました（' + e.message + '）'; again = !(e instanceof SyncError) || e.retry; }
     }
     running = null; notify();
+    if (queued) { queued = false; if (cfg?.auto) return run(); }           // 送受信の間に来た合図の分
     if (cfg?.auto && (again || (phase === 'idle' && await dirty()))) later();
   })();
   return running;
 }
 async function dirty() { const st = await store.getMeta(STATE) || {}; return !st.at || (await store.getMeta(LAST_CHANGE) || '') > (st.change || ''); }
 function later(ms = EVERY) { if (!timer && cfg?.auto) timer = setTimeout(() => { timer = 0; run(); }, ms); }
-const auto = async () => { if (cfg?.auto && !running) await run(); };
+const auto = async () => { if (!cfg?.auto) return; if (running) queued = true; else await run(); };
 
 // 画面に出す状態：{on, auto, repo, phase, error, pending, last}
 export async function info() {
