@@ -41,12 +41,12 @@ export async function planImport(text) {
   const plan = {stores: {}, bad: 0, total: 0};
   const cur = await store.getDeleted();
   for (const s of STORES) {
-    const ok = [];
-    for (const x of Array.isArray(data.data[s]) ? data.data[s] : []) {
+    const ok = [], list = v => { if (v !== undefined && !Array.isArray(v)) plan.bad++; return Array.isArray(v) ? v : []; };   // 一覧がないのは古い形式。配列でなければ壊れている
+    for (const x of list(data.data[s])) {
       try { const r = NORMALIZE[s](x); if (!isRecord(r)) throw Error(); ok.push(r); } catch { plan.bad++; }
     }
     const inDel = {};
-    for (const t of Array.isArray(data.deleted?.[s]) ? data.deleted[s] : []) if (t && typeof t.id === 'string' && isDate(t.deleted)) inDel[t.id] = t.deleted;
+    for (const t of list(data.deleted?.[s])) if (t && typeof t.id === 'string' && isDate(t.deleted)) inDel[t.id] = t.deleted; else plan.bad++;
     const have = await store.getAll(s);
     const before = new Map(have.map(r => [r.id, r]));
     const m = mergeRecords(have, cur[s], ok, inDel);

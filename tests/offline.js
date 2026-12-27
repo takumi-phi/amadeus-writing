@@ -6,7 +6,7 @@ const TOKEN = 'github_pat_TEST';
   ok(spawnSync(process.execPath, [path.join(__dirname, '../scripts/sw.mjs'), '--check']).status === 0, 'sw.js の一覧が最新（違えば npm run sw）');
   const {server, url} = await serve(), b = await launch(), errs = [];
   // 偽の GitHub。down なら電波なし
-  const gh = {down: false, private: true, file: null, puts: 0, race: null, big: false, status: 0, n: 0, hold: null};
+  const gh = {down: false, private: true, file: null, puts: 0, tries: 0, repo: 0, race: null, big: false, status: 0, n: 0, hold: null};
   const enc = s => Buffer.from(s).toString('base64'), write = o => { gh.file = {sha: 's' + (++gh.n), text: typeof o === 'string' ? o : JSON.stringify(o)}; };
   const data = () => JSON.parse(gh.file.text).data;
   const device = async (opts = {}) => {
@@ -18,14 +18,14 @@ const TOKEN = 'github_pat_TEST';
       if (q.method() === 'OPTIONS') return r.fulfill({status: 204, headers: cors});
       if (gh.status) return j(gh.status, {});
       if (q.headers().authorization !== 'Bearer ' + TOKEN) return j(401, {});
-      if (p === '/repos/me/notes') return j(200, {full_name: 'me/notes', private: gh.private});
+      if (p === '/repos/me/notes') return gh.repo === 'cut' ? r.abort('connectionreset') : gh.repo ? j(gh.repo, {}) : j(200, {full_name: 'me/notes', private: gh.private});
       if (p.includes('/git/blobs/')) return j(200, {content: enc(gh.file.text)});
       if (!p.startsWith('/repos/me/notes/contents/')) return j(404, {});
       if (q.method() === 'GET') { // hold があれば、読んだ時点の中身を、放すまで返さない
         const f = gh.file; if (gh.hold) { gh.hold.hit = true; await gh.hold.wait; }
         return f ? j(200, {sha: f.sha, size: 9, content: gh.big ? '' : enc(f.text)}) : j(404, {});
       }
-      const body = q.postDataJSON();
+      const body = q.postDataJSON(); gh.tries++;
       if (gh.race) { const f = gh.race; gh.race = null; f(); }
       if ((gh.file?.sha || undefined) !== body.sha) return j(409, {});
       gh.puts++; write(Buffer.from(body.content, 'base64').toString()); return j(200, {content: {sha: gh.file.sha}});
@@ -114,6 +114,45 @@ const TOKEN = 'github_pat_TEST';
   await h.click('#syncNow'); ok(await until(async () => data().cards.some(c => c.text === '自動オフの一枚')), '「今すぐ送る」で送る');
   h.on('dialog', () => {}); await h.click('#syncOff'); ok(await until(async () => await h.locator('#syncSetup').isVisible()) && await h.evaluate(async () => !(await (await import('./js/store.js')).getMeta('sync'))), '解除すると鍵が端末から消える');
   if (process.env.SHOT) await h.screenshot({path: process.env.SHOT.replace('.png', '-setup.png'), fullPage: true});
+
+  // 書く直前の確認：つないだ後に公開へ変わった・確かめられない・壊れた記録が混じった、のどれでも書き込まない
+  gh.file = null; const C = await device(), c = C.p; watch(c, url.replace(/\/$/, ''), errs, [], ['https://api.github.com']);
+  await connect(c); await badge(c, '送信済み');
+  // 走っている分があれば待ち、そのあとに必ず1回送受信してから状態を返す
+  const sync = () => c.evaluate(async () => { const s = await import('./js/sync.js'); await s.run(); await s.run(); return s.info(); });
+  const stopped = async (name, want, phase = 'error') => {
+    const t = gh.tries, f = gh.file, x = f?.text, s = await sync();
+    ok(gh.tries === t && gh.file === f && f?.text === x && s.phase === phase && s.error.includes(want) && s.pending > 0, name + '：PUT 0回、未送信のまま残る' + (s.phase === phase ? '' : '（' + s.phase + '）'));
+  };
+  await write1(c, '公開化のあとに書いた');
+  gh.private = false; await stopped('保存先が公開に変わった（ファイルあり）', '公開');
+  { const f = gh.file; gh.file = null; await stopped('保存先が公開に変わった（ファイルなし）', '公開'); gh.file = f; }
+  gh.private = undefined; await stopped('公開設定が応答にない', '非公開と確かめられない');
+  gh.private = true;
+  gh.repo = 404; await stopped('公開設定の照会が 404', '非公開と確かめられない');
+  gh.repo = 403; await stopped('公開設定の照会が 403', '');
+  gh.repo = 500; await stopped('公開設定の照会が 500', '');
+  gh.repo = 'cut'; await stopped('公開設定の照会で通信が切れた', '', 'offline');
+  gh.repo = 0; ok((await sync()).pending === 0 && data().cards.some(x => x.text === '公開化のあとに書いた'), '非公開と確かめられれば、止めていた分を送る');
+  await write1(c, '競合のあいだに公開化');
+  gh.race = () => { gh.private = false; write(gh.file.text); };
+  { const t = gh.tries, s = await sync(); ok(gh.tries === t + 1 && s.phase === 'error' && !data().cards.some(x => x.text === '競合のあいだに公開化'), '競合して送り直すときも、公開設定を確かめ直す'); }
+  gh.private = true; await sync();
+  // 壊れた記録：同じファイルの正しい記録も取り込まず、保存先に触らない
+  await write1(c, '端末の新しい一枚');
+  const good = gh.file.text, spoil = f => { const d = JSON.parse(good); d.data.cards.push({...d.data.cards[0], id: 'remote-ok', text: '保存先の新しい一枚', updated: new Date().toISOString()}); f(d); write(d); };
+  const clean = async name => ok(!(await all(c, 'cards')).some(x => x.id === 'remote-ok'), name + '：端末にも反映しない');
+  for (const [name, f] of [
+    ['壊れた記録が1件', d => d.data.cards.push({id: 'broken', text: '更新日時がない'})],
+    ['カードの一覧が配列でない', d => { d.data.works = 'こわれた'; }],
+    ['削除の記録が壊れている', d => d.deleted.cards.push({id: 'gone'})],
+    ['削除の一覧が配列でない', d => { d.deleted.cards = {}; }],
+  ]) { spoil(f); await stopped(name, '読めない記録が1件'); await clean(name); }
+  spoil(() => {}); await sync();
+  ok(data().cards.some(x => x.text === '端末の新しい一枚') && data().cards.some(x => x.id === 'remote-ok') && (await all(c, 'cards')).some(x => x.id === 'remote-ok'), '保存先が直れば、両方をそろえて再開する');
+  ok(await c.evaluate(async () => { // 手動の復元は今までどおり、読めない分だけを飛ばす
+    const {planImport, buildBackup} = await import('./js/backup.js'), d = await buildBackup(); d.data.cards.push({id: 'broken'}); const n = d.data.cards.length - 1;
+    const p = await planImport(JSON.stringify(d)); return p.bad === 1 && p.stores.cards.records.length === n; }), '手動の復元は、壊れた記録だけを飛ばして読める');
   const real = errs.filter(e => !/Failed to load resource/.test(e)); ok(!real.length, '例外・CSP違反・ほかへの通信なし' + (real.length ? '：' + real.join(' / ') : ''));
   await b.close(); server.close(); finish();
 })().catch(e => { console.log('FAIL ' + e.message); process.exit(1); });
