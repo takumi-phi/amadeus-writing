@@ -86,6 +86,10 @@ li.reading{border-left:3px solid var(--ok-line,#3d5c55);padding-left:12px}
 .sheet .pn{width:min(520px,100%);max-height:92dvh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px calc(16px + env(safe-area-inset-bottom))}
 .sheet textarea{min-height:64px}
 .sheet .row{margin-top:8px}.sheet .row>select{flex:1;min-width:0}
+#flRelL{margin:12px 0 4px}
+#flRel{max-height:200px;overflow-y:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:7px}
+#flRel button{display:block;width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:0;border-top:1px solid var(--line);background:none;text-align:left;overflow-wrap:anywhere;line-height:1.5}
+#flRel button:disabled{opacity:.4}#flRel button:first-child{border-top:0}#flRel small{display:block;color:var(--accent-hi);font-size:12px}
 .flops{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.flops button{padding-inline:8px}
 #flGo[aria-pressed=true]{border-color:var(--go,#5fcfae);color:var(--go,#5fcfae);background:var(--go-bg,#0c2620)}
 @media (max-width:760px){.sheet{align-items:flex-end}.sheet .pn{border-radius:14px 14px 0 0}}

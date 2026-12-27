@@ -12,6 +12,10 @@ const {serve, launch, ok, finish, watch, noSplash, tall} = require('./helpers.js
   s = [N('a', {t: '甲', k: [N('b', {c: 'もし', k: [N('c', {c: 'さらに', k: [{id: 'j', to: 'b', c: '', g: false}]})]})]})]; F.removeNode(s, 'b');
   ok(s[0].k[0].id === 'c' && s[0].k[0].c === 'もし・さらに' && s[0].k[0].k.length === 0, '一本道の途中を消すとつなぎ直し、行き先のない戻りを片付ける');
   s = sample(); s[0].k[1].c = ''; ok(F.chipsFor(s, 'c')[0] === '認めないなら', '対になる条件を先に出す');
+  { const C = (id, d, links = []) => [id, {id, text: id, created: d, links: links.map(([type, to]) => ({type, to}))}];
+    const m = new Map([C('a', '1', [['派生', 'z'], ['類似', 'gone']]), C('z', '0'), C('c', '3', [['反論', 'a'], ['矛盾', 'a']]), C('b', '2', [['具体例', 'a']]), C('x', '4')]), R = F.relatedCards('a', m, [N('1', {card: 'a'})]);
+    ok(R.map(r => r.card.id + ':' + r.why.join('/')).join() === 'b:具体例,c:反論/矛盾,z:派生（関係の元）', '候補：そのカードへの関係が先、無関係・削除済みは出さない');
+    ok(F.relatedCards('a', m, [N('1', {card: 'a', k: [N('2', {card: 'b'})]})]).length === 2 && !F.relatedCards('none', m, []).length, 'フローに置いたカードは候補から外す'); }
   for (const tb of [true, false]) {
     s = sample(); const W = tb ? 150 : 184, r = F.layout(s, new Map(F.flat(s).map(x => [x.n.id, {h: 60, lw: 60, lh: 18}])), W, tb), b = F.flat(s).map(x => r.at.get(x.n.id));
     ok(b.every((p, i) => b.every((q, j) => i === j || p.x + W <= q.x || q.x + W <= p.x || p.y + 60 <= q.y || q.y + 60 <= p.y)) && b.every(p => p.x >= 0 && p.y >= 0 && p.x + W <= r.width && p.y + 60 <= r.height), '一手どうしが重ならず枠に収まる（' + (tb ? '上→下' : '左→右') + '）');
@@ -68,6 +72,20 @@ const {serve, launch, ok, finish, watch, noSplash, tall} = require('./helpers.js
   await p.click('.fn:has-text("著者は返事")'); await p.click('#flWork'); await p.waitForSelector('[data-screen=work]:not([hidden])');
   const w = (await all('works'))[0]; ok(w.sections.length === 2 && w.sections[0].cards[0] === 'old' && (await all('cards')).length === 3, '起点からの道を篇にする（覚え書きはカードになる）');
   const plan = await p.evaluate(async () => { const B = await import('./js/backup.js'); return (await B.planImport(JSON.stringify(await B.buildBackup()))).stores.flows.records.length; }); ok(plan === 1, 'JSONバックアップに入る');
+  // 関係のあるカードを候補に出す
+  await p.evaluate(async () => { const s = await import('./js/store.js'), S = await import('./js/schema.js'), mk = (id, text, links = []) => s.put('cards', S.newCard(text, {id, links: links.map(([type, to]) => ({type, to, at: S.now()}))}));
+    await mk('q0', '架空の問い'); await mk('q1', '架空の反論', [['反論', 'q0']]); await mk('q2', '架空の例', [['具体例', 'q0']]); await mk('q3', '例から出た考え', [['派生', 'q2']]); await mk('q4', '関係のない考え'); });
+  const rel = () => p.locator('#flRel button').allTextContents(), fc = () => p.evaluate(async () => (await (await import('./js/store.js')).getAll('flows')).find(f => f.title === '架空の問い')?.nodes);
+  await p.goto(url + '#card/q0'); await p.waitForSelector('[data-screen=card]:not([hidden])'); await p.click('#cardFlow'); await p.waitForSelector('[data-screen=flow]:not([hidden])'); await count('.fn', 1);
+  await p.click('.fp'); ok((await rel()).join('|') === '架空の反論反論|架空の例具体例', '新しい一手に、手前のカードと関係のあるカードが出る');
+  await tall(p, '#flRel button', '候補');
+  await p.fill('#flT', '自分で書く'); ok(await p.locator('#flRel button:disabled').count() === 2, '自分で書き始めたら、候補で上書きできない'); await p.fill('#flT', ''); ok(await p.locator('#flRel button:enabled').count() === 2, '消せばまた選べる'); ok(await p.evaluate(() => document.querySelector('#flRelW').getBoundingClientRect().bottom < document.querySelector('#flC').getBoundingClientRect().top), '新しい一手では候補を一番上に出す');
+  await p.click('#flRel button:has-text("架空の例")'); ok(await p.locator('#flCardRow').isVisible() && (await rel()).join() === '例から出た考え派生', '押すとその一手に入り、続けてその先の候補が出る');
+  await p.click('#flRel button'); ok(await count('.fn.card', 3) && await p.locator('#flRelW').isHidden(), '押すとその先に一手を足す'); await p.click('[data-fl=ok]');
+  await until(async () => (await fc())?.[0].k[0]?.k[0]); const n0 = (await fc())[0]; ok(n0.card === 'q0' && n0.k[0].card === 'q2' && n0.k[0].k[0].card === 'q3', '保存される');
+  await p.click('#flUndo'); ok(await count('.fn', 1), 'UNDO で候補から置いた分を戻せる'); await p.click('#flRedo'); await count('.fn', 3);
+  await p.click('.fn >> nth=0'); ok((await rel()).join() === '架空の反論反論', '置いたカードは候補から消え、残りは枝に足せる'); await p.click('[data-fl=ok]');
+  await p.evaluate(async () => { const s = await import('./js/store.js'); for (const f of await s.getAll('flows')) if (f.title === '架空の問い') await s.remove('flows', f.id); for (const i of [0, 1, 2, 3, 4]) await s.remove('cards', 'q' + i); });
   // iPhone 幅
   await p.setViewportSize({width: 375, height: 740}); await p.goto(url + '#flows'); await p.waitForSelector('[data-screen=flows]:not([hidden])'); await p.click('#flowList a'); await p.waitForSelector('[data-screen=flow]:not([hidden])'); await count('.fn', 4);
   const wide = () => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);

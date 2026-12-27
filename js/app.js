@@ -2,7 +2,7 @@ import * as store from './store.js';
 import * as backup from './backup.js';
 import {LINK_TYPES, READ_TYPES, NOTE_TYPES, newCard, newWork, newFlow, cardTitle, parseFolders, sourceText, isQuote, isReading, hasSource, uid, now} from './schema.js';
 import {buildTree, walk, treeMarkdown, kindLabel, pairKey} from './tree.js';
-import {flat, locate, pathTo, nodeText, chipsFor, setWalked, removeNode, layout, flowMarkdown, newNode} from './flow.js';
+import {flat, locate, pathTo, nodeText, chipsFor, relatedCards, setWalked, removeNode, layout, flowMarkdown, newNode} from './flow.js';
 import * as sync from './sync.js';
 import * as shelf from './shelf.js';
 import {SPLASH, BRANCH} from './config.js';
@@ -801,7 +801,9 @@ function openFlowSheet(id, focus, fresh = false) {
   $('flC').value = n.c; flSheetState();
   if (n.to) { $('flJ').replaceChildren(...flat(flowEd.rec.nodes).filter(y => !y.n.to).map(y => new Option(y.no + '. ' + (nodeText(y.n, flCards) || '（未記入）'), y.n.id))); $('flJ').value = n.to; }
   $('flSheet').hidden = false;
-  $(focus && x.p ? focus : n.to ? 'flJ' : n.card ? 'flCard' : 'flT').focus({preventScroll: true});
+  // 指で使う画面では、候補があるときに入力欄へ移らない（キーボードが候補を隠すため）
+  const first = fresh && !n.to && matchMedia('(pointer:coarse)').matches && $('flRel').querySelector('button');
+  (first || $(focus && x.p ? focus : n.to ? 'flJ' : n.card ? 'flCard' : 'flT')).focus({preventScroll: true});
 }
 function flSheetState() {      // 編集中の一手に合わせて、カード・枝の順・候補の表示を直す
   const x = locate(flowEd.rec.nodes, flId), n = x.n, i = x.l.indexOf(n), c = !n.to && flCards.get(n.card);
@@ -810,9 +812,27 @@ function flSheetState() {      // 編集中の一手に合わせて、カード�
   $('flSheet').querySelector('[data-fl=up]').disabled = i === 0; $('flSheet').querySelector('[data-fl=down]').disabled = i === x.l.length - 1;
   $('flSheet').querySelector('[data-fl=del]').textContent = '削除';
   if (n.to) return;
+  flRelated();
   $('flT').value = n.t; $('flT').hidden = $('flMake').hidden = !!c; $('flCardRow').hidden = !c;
   if (c) { $('flCardLink').textContent = cardTitle(c, 60); $('flCardLink').href = '#card/' + c.id; }
   $('flCard').replaceChildren(new Option('書いたカードから選ぶ', ''), ...[...flCards.values()].map(k => new Option(cardTitle(k, 30), k.id))); $('flCard').value = c ? c.id : '';
+}
+// 次の一手の候補。空の一手なら手前のカードと関係のあるカードをここに入れ、カードの一手ならその先に足す
+function flRelated() {
+  const x = locate(flowEd.rec.nodes, flId), n = x.n, here = !n.to && !n.card && !n.t.trim(), from = here ? x.p : n;
+  const list = from && flCards.has(from.card) ? relatedCards(from.card, flCards, flowEd.rec.nodes) : [];
+  $('flRelW').hidden = !list.length;
+  if (here) $('flLoc').after($('flRelW')); else $('flSheet').querySelector('[data-fl=next]').parentElement.before($('flRelW'));   // 新しい一手では先に見えるよう上に、ほかは「+ 次の一手」の手前に
+  $('flRelL').textContent = here ? '候補：手前のカードと関係のあるカード' : 'この先に足す：関係のあるカード';
+  $('flRel').replaceChildren(...list.map(({card: c, why}) => {
+    const b = el('button'); b.append(el('span', cardTitle(c, 60)), el('small', why.join('・')));
+    b.onclick = () => {
+      const m = flNodeNow(), put = {card: c.id, t: cardTitle(c, 200)};
+      if (here) Object.assign(m, put); else { m.k.push(newNode(uid(), put)); status('次の一手に足しました'); }
+      flSave(); flSheetState(); $('flSheet').querySelector('[data-fl=ok]').focus({preventScroll: true});
+    };
+    return b;
+  }));
 }
 const flNodeNow = () => locate(flowEd.rec.nodes, flId)?.n;
 function closeFlowSheet() {
@@ -833,7 +853,7 @@ function flAdd(parent) {
 $('flRoot').onclick = () => flAdd();
 $('flowTitle').oninput = () => { flowEd.rec.title = $('flowTitle').value; flowEd.change(); };
 $('flC').oninput = () => { flNodeNow().c = $('flC').value.trim(); flSave(false); };
-$('flT').oninput = () => { flNodeNow().t = $('flT').value; flSave(false); };
+$('flT').oninput = () => { flNodeNow().t = $('flT').value; flSave(false); for (const b of $('flRel').children) b.disabled = $('flRelW').nextElementSibling === $('flCw') && !!$('flT').value.trim(); };   // 書いた文を候補で消さない。欄が動かないよう、隠さず押せなくする
 $('flJ').onchange = () => { flNodeNow().to = $('flJ').value; flSave(); };
 $('flCard').onchange = () => { const n = flNodeNow(), c = flCards.get($('flCard').value); n.card = c ? c.id : ''; if (c) n.t = cardTitle(c, 200); flSave(); flSheetState(); };
 $('flCardOff').onclick = () => { flNodeNow().card = ''; flSave(); flSheetState(); };

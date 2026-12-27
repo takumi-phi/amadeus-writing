@@ -20,6 +20,16 @@ export function pathTo(nodes, id) {          // 起点からその一手まで�
   return out;
 }
 export const nodeText = (n, byId) => { const c = n.card && byId?.get(n.card); return c ? cardTitle(c, 60) : n.t.trim(); };
+// 次の一手の候補：そのカードと関係を付けてあるカード。フローに置いたものは除く。
+// そのカードへ向けた関係（反論・派生など、後から書いたもの）を先に、同じ向きなら古い順
+export function relatedCards(id, byId, nodes) {
+  const me = byId.get(id); if (!me) return [];
+  const used = new Set(flat(nodes).map(x => x.n.card)), out = new Map();
+  const add = (c, text, back) => { if (!c || c.id === id || used.has(c.id)) return; const r = out.get(c.id) || {card: c, back, why: []}; if (!r.why.includes(text)) r.why.push(text); r.back &&= back; out.set(c.id, r); };
+  for (const c of byId.values()) for (const l of c.links) if (l.to === id) add(c, l.type, false);
+  for (const l of me.links) add(byId.get(l.to), l.type + '（関係の元）', true);
+  return [...out.values()].sort((a, b) => a.back - b.back || a.card.created.localeCompare(b.card.created));
+}
 export function chipsFor(nodes, id) {
   const x = locate(nodes, id); if (!x?.p) return [];
   const sib = x.p.k.filter(n => n !== x.n).map(n => n.c);
