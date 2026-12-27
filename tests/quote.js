@@ -52,7 +52,21 @@ const {serve, launch, ok, finish, watch, noSplash} = require('./helpers.js');
   await p.selectOption('#newBook', '哲学探究');
   ok(await p.inputValue('#newTitle') === '哲学探究' && await p.inputValue('#newAuthor') === 'ウィトゲンシュタイン' && await p.inputValue('#newPublisher') === '', '一覧から選ぶと書籍情報を入れ替える');
   ok(await p.evaluate(() => document.activeElement.id) === 'newLocator', '選んだあとは頁・節の欄へ');
-  ok(await p.locator('#bookTitles option').count() === 2, '書名の入力候補');
+  // 打って候補を出す
+  const sug = () => p.locator('#newTitleSug li').allTextContents();
+  await p.fill('#newTitle', ''); ok(await p.locator('#newTitleSug').isHidden(), '空欄では候補を出さない');
+  await p.locator('#newTitle').pressSequentially('論'); ok((await sug()).length === 1 && (await sug())[0].includes('論理哲学論考'), '一文字打つと、書名に含む本が候補に出る');
+  await p.fill('#newTitle', 'うぃとげん'); ok((await sug()).length === 2, '著者名の一部でも、ひらがなでも探せる');
+  await p.fill('#newTitle', 'ウィトゲン 探究'); ok((await sug()).length === 1 && (await sug())[0].includes('哲学探究'), '空白で区切ると絞り込む');
+  ok(await p.evaluate(() => document.querySelector('#newTitleSug li').offsetHeight >= 44 && document.documentElement.scrollWidth <= innerWidth), '候補は高さ44px以上で、横にはみ出さない');
+  { const v = p.viewportSize(), below = () => p.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return r('#newTitleSug').top - r('#newTitle').bottom; }); let good = true; for (const w of [320, 390, 820]) { await p.setViewportSize({width: w, height: 800}); await p.waitForFunction(w => document.querySelector('.tone').classList.contains('up') === (w >= 700), w); const d = await below(); good &&= d >= 0 && d < 16 && await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth); } await p.setViewportSize(v); ok(good, 'どの幅でも、候補は書名欄のすぐ下に出る'); }
+  await p.locator('#newTitleSug li').first().click();
+  ok(await p.inputValue('#newTitle') === '哲学探究' && await p.inputValue('#newAuthor') === 'ウィトゲンシュタイン' && await p.locator('#newTitleSug').isHidden() && await p.evaluate(() => document.activeElement.id) === 'newLocator', '候補を押すと書籍情報が入り、頁・節の欄へ');
+  await p.fill('#newTitle', '哲学'); await p.press('#newTitle', 'ArrowDown'); await p.press('#newTitle', 'ArrowDown'); const second = await p.locator('#newTitleSug li[aria-selected=true] b').textContent(); await p.press('#newTitle', 'Enter');
+  ok(await p.inputValue('#newTitle') === second && second === '論理哲学論考', '↑↓ と Enter でも選べる。書名の頭から合う本が先');
+  await p.fill('#newTitle', '哲学'); await p.evaluate(() => { const t = document.querySelector('#newTitle'); t.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true})); t.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', isComposing: true, bubbles: true})); });
+  ok(await p.inputValue('#newTitle') === '哲学', '変換を確定する Enter では選ばない'); await p.press('#newTitle', 'Escape'); ok(await p.locator('#newTitleSug').isHidden(), 'Esc で閉じる');
+  await p.fill('#newTitle', '候補にない新しい本'); ok(await p.locator('#newTitleSug').isHidden() && await p.inputValue('#newTitle') === '候補にない新しい本', '候補にない書名も、そのまま書ける');
   await p.click('#kindThought');
 
   // ARCHIVE の「引用」で絞り込み・出典で検索

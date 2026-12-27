@@ -36,6 +36,7 @@ const TOKEN = 'github_pat_dummy', GH = 'https://api.github.com/';
   ok(await p.locator('#newBook optgroup[label=蔵書] option').count() === 2, '引用した本は「引用した本」に移り、二重に出ない');
   await p.fill('#newAuthor', ''); await p.fill('#newPublisher', ''); await p.fill('#newTitle', '全集'); ok(await p.inputValue('#newAuthor') === '甲野', '書名を打っても蔵書から補う');
 
+  await p.fill('#newTitle', '全'); ok(await p.locator('#newTitleSug li').count() === 2 && (await p.locator('#newTitleSug li').allTextContents()).every(x => x.includes('蔵書')), '打つと蔵書も候補に出る'); await p.locator('#newTitleSug li', {hasText: '乙野'}).click(); ok(await p.inputValue('#newAuthor') === '乙野', '同じ書名の本も候補から選び分けられる');
   S.data.data.books.push(bk('5', '新しく買った本', '丙野', 'C社', '2026-12-05T00:00:00.000Z')); S.sha++; S.big = true;
   await p.reload(); ok(await p.waitForFunction(() => [...document.querySelectorAll('#newBook option')].some(o => o.text.includes('新しく買った本'))).then(() => true, () => false), '開き直すと、増えた蔵書が候補に入る（1MB を超えるファイルも）');
   S.off = true; await p.reload(); ok(await p.waitForFunction(() => [...document.querySelectorAll('#newBook option')].some(o => o.text.includes('新しく買った本'))).then(() => true, () => false), '電波がなくても、前に読んだ蔵書から選べる'); S.off = false;

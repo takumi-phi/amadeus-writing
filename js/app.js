@@ -6,7 +6,7 @@ import {flat, locate, pathTo, nodeText, chipsFor, setWalked, removeNode, layout,
 import * as sync from './sync.js';
 import * as shelf from './shelf.js';
 import {SPLASH, BRANCH} from './config.js';
-import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard, booksFrom, findBook, cardsOfBook, readType, bookMarkdown} from './text.js';
+import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard, booksFrom, findBook, searchBooks, cardsOfBook, readType, bookMarkdown} from './text.js';
 
 const $ = id => document.getElementById(id);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -209,7 +209,6 @@ async function loadBooks() {
   const past = booksFrom(await store.getAll('cards')), own = shelf.list().filter(b => !findBook(past, b.title));
   books = [...past, ...own];   // 引用したことのある本を先に。蔵書はそのあと
   const uniq = k => [...new Set(books.map(b => b[k]).filter(Boolean))];
-  $('bookTitles').replaceChildren(...books.map(b => new Option(b.title)));
   $('bookAuthors').replaceChildren(...uniq('author').map(v => new Option(v)));
   $('bookPublishers').replaceChildren(...uniq('publisher').map(v => new Option(v)));
   for (const id of ['newBook', 'cardBook']) {
@@ -232,22 +231,47 @@ function sourceForm(ids, onChange) {
     auto = {author: b.author, publisher: b.publisher};
     return n;
   };
+  const take = b => {
+    f('title').value = b.title; apply(b, true); closeSug(); onChange();
+    status('「' + b.title + '」の書籍情報を入れました');
+    f('locator').focus({preventScroll: true});
+  };
+  // 書名を打つと、候補を欄のすぐ下に並べる。押すか、↑↓と Enter で選ぶ。選ばずに打ち続けてもよい
+  const box = el('ul', null, 'sug'); let found = [], at = -1;
+  box.id = ids.title + 'Sug'; box.hidden = true; box.setAttribute('role', 'listbox'); box.setAttribute('aria-label', '書籍の候補'); f('title').after(box);
+  for (const [k, v] of Object.entries({role: 'combobox', 'aria-autocomplete': 'list', 'aria-controls': box.id, 'aria-expanded': 'false'})) f('title').setAttribute(k, v);
+  const closeSug = () => { found = []; at = -1; box.hidden = true; f('title').setAttribute('aria-expanded', 'false'); f('title').removeAttribute('aria-activedescendant'); };
+  const mark = i => { at = i; [...box.children].forEach((x, k) => x.setAttribute('aria-selected', String(k === i))); if (i < 0) f('title').removeAttribute('aria-activedescendant'); else { f('title').setAttribute('aria-activedescendant', box.children[i].id); box.children[i].scrollIntoView({block: 'nearest'}); } };
+  const openSug = () => {
+    const now = {title: f('title').value.trim(), author: f('author').value.trim()}; found = searchBooks(books, now.title);
+    if (!found.length || (found.length === 1 && found[0].title === now.title && found[0].author === now.author)) return closeSug();   // もう入っている
+    at = -1; f('title').removeAttribute('aria-activedescendant');
+    box.replaceChildren(...found.map((b, i) => { const li = el('li'); li.id = box.id + i; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', 'false'); li.append(el('b', b.title), el('small', [b.author, b.publisher, b.shelf ? '蔵書' : ''].filter(Boolean).join(' · '))); return li; }));
+    box.scrollTop = 0; box.hidden = false; f('title').setAttribute('aria-expanded', 'true');
+  };
+  box.addEventListener('mousedown', e => e.preventDefault());   // 押したときに書名欄から離れて、一覧が先に閉じるのを防ぐ
+  box.addEventListener('click', e => { const i = [...box.children].indexOf(e.target.closest('li')); if (found[i]) take(found[i]); });
+  f('title').addEventListener('blur', closeSug);
+  f('title').addEventListener('keydown', e => {
+    if (box.hidden || e.isComposing || e.keyCode === 229) return;   // 変換の確定の Enter では選ばない
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mark(e.key === 'ArrowDown' ? (at + 1) % found.length : (at <= 0 ? found.length : at) - 1); }
+    else if (e.key === 'Enter' && at >= 0) { e.preventDefault(); take(found[at]); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeSug(); }
+  });
   f('title').addEventListener('input', () => {
     const b = findBook(books, f('title').value);
+    openSug();
     if (b && apply(b, false)) status((b.shelf ? '蔵書' : '過去の引用') + 'から著者・出版社を入れました');
     onChange();
   });
   f('book').onchange = () => {
     const b = books.find(x => (x.id || x.title) === f('book').value);
     f('book').value = '';
-    if (!b) return;
-    f('title').value = b.title; apply(b, true); onChange();
-    status('「' + b.title + '」の書籍情報を入れました');
-    f('locator').focus({preventScroll: true});
+    if (b) take(b);
   };
   for (const k of ['author', 'publisher', 'locator']) f(k).addEventListener('input', onChange);
   return {read: () => ({author: f('author').value.trim(), title: f('title').value.trim(), publisher: f('publisher').value.trim(), locator: f('locator').value.trim()}),
-    fill: s => { for (const k of ['author', 'title', 'publisher', 'locator']) f(k).value = s?.[k] || ''; auto = {author: '', publisher: ''}; }};
+    fill: s => { closeSug(); for (const k of ['author', 'title', 'publisher', 'locator']) f(k).value = s?.[k] || ''; auto = {author: '', publisher: ''}; }};
 }
 let recentTimer = 0;
 const newForm = sourceForm({title: 'newTitle', author: 'newAuthor', publisher: 'newPublisher', locator: 'newLocator', book: 'newBook'}, () => { queueDraft(); clearTimeout(recentTimer); recentTimer = setTimeout(renderRecent, 250); });
