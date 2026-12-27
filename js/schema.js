@@ -98,6 +98,7 @@ export function newFlow(title = '', nodes = []) {
 // 1行目（空行を飛ばす）を見出しとして使う
 export const cardTitle = (c, n = 40) => {
   const line = (c?.text || '').split('\n').find(l => l.trim())?.trim() || '（空のカード）';
+  const cut = globalThis.TeXText?.cut; if (cut) return cut(line, n); // 数式の途中では切らない
   return [...line].length > n ? [...line].slice(0, n).join('') + '…' : line;
 };
 

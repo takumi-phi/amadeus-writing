@@ -327,7 +327,7 @@ function cardItem(c) {
   if (isQuote(c)) a.prepend(el('span', '引用', 'qtag'));
   if (isReading(c)) a.prepend(el('span', c.note, 'rtag'));
   li.append(a);
-  const rest = restOf(c); if (rest) li.append(el('p', [...rest].slice(0, 90).join('') + ([...rest].length > 90 ? '…' : ''), 's'));
+  const rest = restOf(c); if (rest) li.append(el('p', TeXText.cut(rest, 90), 's'));
   if (hasSource(c) && sourceText(c.source)) li.append(el('span', sourceText(c.source), 'src'));
   const meta = el('small', when(c.created) + (c.links.length ? ' · 関係 ' + c.links.length : ''));
   for (const f of c.folders) meta.append(' ', el('span', f, 'fold'));
@@ -770,7 +770,7 @@ function renderFlow() {
     }
     if (n.to) {
       const t = by.get(n.to), up = pathTo(f.nodes, n.id).some(q => q.id === n.to);
-      u.f = el('button', (up ? '↩ 戻る ' : '↪ 合流 ') + (t?.no ?? '?') + ' ' + [...(t ? nodeText(t.n, flCards) : '')].slice(0, 24).join(''), 'fn jump' + go);
+      u.f = el('button', (up ? '↩ 戻る ' : '↪ 合流 ') + (t?.no ?? '?') + ' ' + TeXText.cut(t ? nodeText(t.n, flCards) : '', 24), 'fn jump' + go);
     } else {
       const text = nodeText(n, flCards);
       u.f = el('button', text || null, 'fn' + (n.card && flCards.has(n.card) ? ' card' : '') + go); if (!text) u.f.append(el('span', '一手を入力', 'em'));
@@ -779,6 +779,8 @@ function renderFlow() {
     }
     u.f.dataset.fn = n.id; u.f.style.width = W + 'px'; u.f.onclick = () => openFlowSheet(n.id); box.append(u.f);
   }
+  TeXText.show(box, renderFlow);   // 数式を先に描き、一手の幅に収まるよう縮めてから測る
+  for (const m of box.querySelectorAll('.fn .tex math')) { const t = m.closest('.tex'), max = W - 32, w = Math.max(m.getBoundingClientRect().width, t.scrollWidth > t.clientWidth ? t.scrollWidth : 0); if (w > max && (t.scrollWidth > t.clientWidth || !t.classList.contains('block'))) { m.closest('.tex').classList.remove('wide'); m.style.fontSize = parseFloat(getComputedStyle(m).fontSize) * Math.max(.55, max / w) + 'px'; } }
   const size = new Map([...ui].map(([id, u]) => [id, {h: u.f.offsetHeight || 54, lw: u.l?.offsetWidth || 0, lh: u.l?.offsetHeight || 0}]));   // 大きさを測ってから並べる
   const r = layout(f.nodes, size, W, tb), at = (e, x, y) => { if (e) { e.style.left = x + 'px'; e.style.top = y + 'px'; } };
   for (const [id, u] of ui) { const q = r.at.get(id); at(u.f, q.x, q.y); at(u.p, q.px, q.py); at(u.l, q.lx, q.ly); }

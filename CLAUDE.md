@@ -3,7 +3,7 @@
 - 要件の正本は Notion「AWS｜Amadeus Writing System 開発企画書（草案）」と「AWS｜第1回開発会議 議事録」。範囲外の機能を足さない。
 - Amadeus（takumi-phi/amadeus）とは独立したアプリ。Amadeus 側のコード・データには手を入れない（2026-12-20 拓未決定「企画書どおり」）。
 - 見た目は Amadeus を踏襲する（css/style.css は Amadeus から複製、AWS固有は css/aws.css）。起動演出のあとは WRITE（カード入力）を出し、ほかの機能は MENU に入れる（拓未決定）。
-- ビルドなし・外部ライブラリなし。AIへの原稿送信はしない（未決）。
+- ビルドなし・外部ライブラリなし（数式の KaTeX を除く）。AIへの原稿送信はしない（未決）。
 - 外部通信は拓未が許可した（職場では使わないため。2026-12-27 拓未決定。それまでは自動保存だけに限っていた）。今使っているのは `api.github.com` だけ：非公開リポジトリへの自動保存（`js/sync.js`）と、Amadeus Library の蔵書の読み取り（`js/shelf.js`）。通信先を足すときは CSP・README・Amadeus System の `allow` もそろえる。
 - 蔵書（`library.json`）は読むだけ。`js/shelf.js` から書き込まない。蔵書の控えをバックアップ・送信内容に入れない。
 - 鍵をログ・バックアップ・送信内容に入れない。
@@ -13,3 +13,4 @@
 - 変更したら `npm test` を通す。入力欄16px以上・iPhone幅で横はみ出しなしを保つ。
 - 画面の明るさは `js/theme.js`（全アプリで同じファイル）が `<html data-tone>` に入れる。明るい表示の色は `css/style.css` の末尾の `:root[data-tone=light]` に集める。色を直に書かず、`var(--名前,暗い表示の色)` で書く。直すときは全アプリをそろえる。
 - 時計・ニキシー管の数字・世界線は `js/nixie.js` と `css/nixie.css`（全アプリで同じファイル）。直すときは全アプリをそろえる。
+- 文章の中の数式は `js/math.js`・`css/math.css`・`js/katex.min.js`（全アプリで同じファイル）。KaTeX は数式の表示だけに使う外部ライブラリの例外（2026-12-27 拓未の依頼）。保存は LaTeX のまま。MathML で出し、CSP を変えない。数式を書ける欄は `<html data-math>` に挙げる。直すときは全アプリをそろえる。
