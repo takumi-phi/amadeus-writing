@@ -44,12 +44,14 @@ export function parseRepo(s) {
 }
 
 // 送り先：ファイルの版（sha）が前回のままなら中身は読まない
-async function readRemote(known) {
-  const f = await api('/repos/' + cfg.repo + '/contents/' + FILE);
+const readRemote = known => readFile(cfg.repo, FILE, known);
+export const checkRepo = repo => api('/repos/' + repo);
+export async function readFile(repo, file, known) {
+  const f = await api('/repos/' + repo + '/contents/' + file);
   if (!f) return null;
   if (f.sha === known) return {sha: f.sha};
   let b64 = f.content;
-  if (!b64 && f.size) b64 = (await api('/repos/' + cfg.repo + '/git/blobs/' + f.sha))?.content;   // 1MB を超えると中身が別になる
+  if (!b64 && f.size) b64 = (await api('/repos/' + repo + '/git/blobs/' + f.sha))?.content;   // 1MB を超えると中身が別になる
   if (!b64) throw new SyncError('保存先のファイルを読めませんでした。', true);
   return {sha: f.sha, text: fromB64(b64)};
 }

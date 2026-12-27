@@ -115,3 +115,17 @@ export function bookMarkdown(book, cards) {
   }
   return out.join('\n');
 }
+
+// 書名欄の候補：打った文字を含む本。空白で区切ると、すべてを含む本に絞る。著者・出版社でも探せる
+// 全角・半角、大文字・小文字、ひらがな・カタカナ、記号と空白の違いは無視する
+const fold = t => String(t || '').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96)).replace(/[^\p{L}\p{N}ー]/gu, '');
+export function searchBooks(books, text, max = 8) {
+  const words = String(text || '').split(/\s+/).map(fold).filter(Boolean), whole = fold(text), out = [];
+  if (!words.length) return out;
+  for (const b of books) {
+    const t = fold(b.title), all = [t, fold(b.author), fold(b.publisher)];
+    if (!t.includes(whole) && !words.every(w => all.some(x => x.includes(w)))) continue;
+    out.push([t.startsWith(whole) ? 0 : t.includes(whole) ? 1 : t.includes(words[0]) ? 2 : 3, b]);   // 書名の頭から合う本を先に
+  }
+  return out.sort((a, b) => a[0] - b[0]).slice(0, max).map(x => x[1]);
+}

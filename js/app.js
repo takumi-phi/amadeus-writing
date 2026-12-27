@@ -4,8 +4,9 @@ import {LINK_TYPES, READ_TYPES, NOTE_TYPES, newCard, newWork, newFlow, cardTitle
 import {buildTree, walk, treeMarkdown, kindLabel, pairKey} from './tree.js';
 import {flat, locate, pathTo, nodeText, chipsFor, setWalked, removeNode, layout, flowMarkdown, newNode} from './flow.js';
 import * as sync from './sync.js';
+import * as shelf from './shelf.js';
 import {SPLASH, BRANCH} from './config.js';
-import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard, booksFrom, findBook, cardsOfBook, readType, bookMarkdown} from './text.js';
+import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard, booksFrom, findBook, searchBooks, cardsOfBook, readType, bookMarkdown} from './text.js';
 
 const $ = id => document.getElementById(id);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -205,13 +206,16 @@ let draftTimer = 0, newKind = 'thought', newNote = '主張';
 // 「過去に引用した書籍から選ぶ」を使ったときは三つとも入れ替える
 let books = [];
 async function loadBooks() {
-  books = booksFrom(await store.getAll('cards'));
+  const past = booksFrom(await store.getAll('cards')), own = shelf.list().filter(b => !findBook(past, b.title));
+  books = [...past, ...own];   // 引用したことのある本を先に。蔵書はそのあと
   const uniq = k => [...new Set(books.map(b => b[k]).filter(Boolean))];
-  $('bookTitles').replaceChildren(...books.map(b => new Option(b.title)));
   $('bookAuthors').replaceChildren(...uniq('author').map(v => new Option(v)));
   $('bookPublishers').replaceChildren(...uniq('publisher').map(v => new Option(v)));
   for (const id of ['newBook', 'cardBook']) {
-    $(id).replaceChildren(new Option('過去に読んだ・引用した書籍から選ぶ（' + books.length + '冊）', ''), ...books.map(b => new Option(b.title + (b.author ? '｜' + b.author : '') + (b.publisher ? '｜' + b.publisher : ''), b.title)));
+    const opts = l => l.map(b => new Option(b.title + (b.author ? '｜' + b.author : '') + (b.publisher ? '｜' + b.publisher : ''), b.id || b.title));
+    const group = (label, l) => { const g = el('optgroup'); g.label = label; g.append(...opts(l)); return g; };
+    $(id).replaceChildren(...(own.length ? [new Option('書籍から選ぶ（読んだ・引用した ' + past.length + '冊、蔵書 ' + own.length + '冊）', ''), ...(past.length ? [group('読んだ・引用した本', past)] : []), group('蔵書', own)]
+      : [new Option('過去に読んだ・引用した書籍から選ぶ（' + past.length + '冊）', ''), ...opts(past)]));
     $(id).hidden = !books.length;
   }
 }
@@ -227,22 +231,47 @@ function sourceForm(ids, onChange) {
     auto = {author: b.author, publisher: b.publisher};
     return n;
   };
-  f('title').addEventListener('input', () => {
-    const b = findBook(books, f('title').value);
-    if (b && apply(b, false)) status('過去の引用から著者・出版社を入れました');
-    onChange();
-  });
-  f('book').onchange = () => {
-    const b = books.find(x => x.title === f('book').value);
-    f('book').value = '';
-    if (!b) return;
-    f('title').value = b.title; apply(b, true); onChange();
+  const take = b => {
+    f('title').value = b.title; apply(b, true); closeSug(); onChange();
     status('「' + b.title + '」の書籍情報を入れました');
     f('locator').focus({preventScroll: true});
   };
+  // 書名を打つと、候補を欄のすぐ下に並べる。押すか、↑↓と Enter で選ぶ。選ばずに打ち続けてもよい
+  const box = el('ul', null, 'sug'); let found = [], at = -1;
+  box.id = ids.title + 'Sug'; box.hidden = true; box.setAttribute('role', 'listbox'); box.setAttribute('aria-label', '書籍の候補'); f('title').after(box);
+  for (const [k, v] of Object.entries({role: 'combobox', 'aria-autocomplete': 'list', 'aria-controls': box.id, 'aria-expanded': 'false'})) f('title').setAttribute(k, v);
+  const closeSug = () => { found = []; at = -1; box.hidden = true; f('title').setAttribute('aria-expanded', 'false'); f('title').removeAttribute('aria-activedescendant'); };
+  const mark = i => { at = i; [...box.children].forEach((x, k) => x.setAttribute('aria-selected', String(k === i))); if (i < 0) f('title').removeAttribute('aria-activedescendant'); else { f('title').setAttribute('aria-activedescendant', box.children[i].id); box.children[i].scrollIntoView({block: 'nearest'}); } };
+  const openSug = () => {
+    const now = {title: f('title').value.trim(), author: f('author').value.trim()}; found = searchBooks(books, now.title);
+    if (!found.length || (found.length === 1 && found[0].title === now.title && found[0].author === now.author)) return closeSug();   // もう入っている
+    at = -1; f('title').removeAttribute('aria-activedescendant');
+    box.replaceChildren(...found.map((b, i) => { const li = el('li'); li.id = box.id + i; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', 'false'); li.append(el('b', b.title), el('small', [b.author, b.publisher, b.shelf ? '蔵書' : ''].filter(Boolean).join(' · '))); return li; }));
+    box.scrollTop = 0; box.hidden = false; f('title').setAttribute('aria-expanded', 'true');
+  };
+  box.addEventListener('mousedown', e => e.preventDefault());   // 押したときに書名欄から離れて、一覧が先に閉じるのを防ぐ
+  box.addEventListener('click', e => { const i = [...box.children].indexOf(e.target.closest('li')); if (found[i]) take(found[i]); });
+  f('title').addEventListener('blur', closeSug);
+  f('title').addEventListener('keydown', e => {
+    if (box.hidden || e.isComposing || e.keyCode === 229) return;   // 変換の確定の Enter では選ばない
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mark(e.key === 'ArrowDown' ? (at + 1) % found.length : (at <= 0 ? found.length : at) - 1); }
+    else if (e.key === 'Enter' && at >= 0) { e.preventDefault(); take(found[at]); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeSug(); }
+  });
+  f('title').addEventListener('input', () => {
+    const b = findBook(books, f('title').value);
+    openSug();
+    if (b && apply(b, false)) status((b.shelf ? '蔵書' : '過去の引用') + 'から著者・出版社を入れました');
+    onChange();
+  });
+  f('book').onchange = () => {
+    const b = books.find(x => (x.id || x.title) === f('book').value);
+    f('book').value = '';
+    if (b) take(b);
+  };
   for (const k of ['author', 'publisher', 'locator']) f(k).addEventListener('input', onChange);
   return {read: () => ({author: f('author').value.trim(), title: f('title').value.trim(), publisher: f('publisher').value.trim(), locator: f('locator').value.trim()}),
-    fill: s => { for (const k of ['author', 'title', 'publisher', 'locator']) f(k).value = s?.[k] || ''; auto = {author: '', publisher: ''}; }};
+    fill: s => { closeSug(); for (const k of ['author', 'title', 'publisher', 'locator']) f(k).value = s?.[k] || ''; auto = {author: '', publisher: ''}; }};
 }
 let recentTimer = 0;
 const newForm = sourceForm({title: 'newTitle', author: 'newAuthor', publisher: 'newPublisher', locator: 'newLocator', book: 'newBook'}, () => { queueDraft(); clearTimeout(recentTimer); recentTimer = setTimeout(renderRecent, 250); });
@@ -930,7 +959,7 @@ async function renderSettings() {
   $('setPersist').textContent = p ? '許可済み（自動削除されにくい）' : '未許可（Safariではホーム画面に追加すると通りやすい）';
   $('setMotion').textContent = reduced.matches ? '視差効果を減らす：オン（簡易遷移）' : '通常';
   $('offlineInfo').textContent = offlineReady ? '準備完了。電波がなくても、この端末で AWS を開いて書ける。' : 'serviceWorker' in navigator ? 'まだ準備ができていない。電波のある場所で一度開き、「準備完了」に変わるのを確かめる。' : 'このブラウザでは、電波がないときに開けない。';
-  await renderSync();
+  await renderSync(); await renderShelfLink();
 }
 
 // ---- 外部への自動保存 --------------------------------------------------------
@@ -944,15 +973,30 @@ async function renderSync() {
   info.textContent = s.repo + '：' + (bad ? s.error : s.phase === 'sending' ? '送信中…' : s.pending ? '未送信 ' + s.pending + '件。' + (!s.auto ? '自動は止めてある。' : s.phase === 'offline' ? 'つながったら自動で送る。' : 'まもなく自動で送る。') : 'すべて送信済み。') + (s.last ? ' 最後に送った時刻 ' + hm(s.last) : '');
   $('syncNow').disabled = s.phase === 'sending'; $('syncAuto').textContent = '自動：' + (s.auto ? 'オン' : 'オフ'); $('syncAuto').setAttribute('aria-pressed', String(s.auto));
 }
+// 蔵書とつなぐ（Amadeus Library の本を出典の候補に出す。読むだけ）
+async function renderShelfLink(msg = '') {
+  const on = !!sync.config(), c = on && await shelf.info(), bad = msg || (c && c.error);
+  $('shelfForm').hidden = !on || !!c; $('shelfOn').hidden = !c;
+  $('shelfInfo').className = bad ? 'bad' : 'muted';
+  $('shelfInfo').textContent = !on ? '先に、上の「外部への自動保存」をつなぐ。' : c ? c.repo + '：蔵書 ' + c.count + '冊を出典の候補に出している。' + (c.error ? c.error : '') : msg || 'まだつないでいない。';
+  if (on && !c && !$('shelfRepo').value) $('shelfRepo').value = shelf.guess();
+}
+$('shelfForm').onsubmit = async e => {
+  e.preventDefault(); const b = $('shelfForm').querySelector('button'); b.disabled = true; $('shelfInfo').className = 'muted'; $('shelfInfo').textContent = '確かめています…';
+  try { await shelf.connect($('shelfRepo').value); await loadBooks(); await renderShelfLink(); } catch (x) { await renderShelfLink(x.message); }
+  b.disabled = false;
+};
+$('shelfNow').onclick = async () => { $('shelfNow').disabled = true; try { await shelf.refresh(true); await loadBooks(); } catch {} await renderShelfLink(); $('shelfNow').disabled = false; };
+$('shelfOff').onclick = async () => { await shelf.disconnect(); await loadBooks(); await renderShelfLink(); };
 $('syncConnect').onclick = async () => {
   $('syncConnect').disabled = true; $('syncInfo').className = ''; $('syncInfo').textContent = '確かめています…';
-  try { await sync.connect($('syncRepo').value, $('syncToken').value); $('syncToken').value = ''; await renderSync(); await renderAlert(); }
+  try { await sync.connect($('syncRepo').value, $('syncToken').value); $('syncToken').value = ''; await renderSync(); await renderShelfLink(); await renderAlert(); }
   catch (e) { $('syncInfo').className = 'bad'; $('syncInfo').textContent = e.message; }
   finally { $('syncConnect').disabled = false; }
 };
 $('syncNow').onclick = async () => { await flushAll(); await sync.run(); await renderAlert(); };
 $('syncAuto').onclick = async () => sync.setAuto($('syncAuto').getAttribute('aria-pressed') !== 'true');
-$('syncOff').onclick = async () => { if (confirm('自動保存の接続を解除しますか？\n（端末のカードと、GitHub に送ったものは残る。鍵はこの端末から消える）')) await sync.disconnect(); };
+$('syncOff').onclick = async () => { if (confirm('自動保存の接続を解除しますか？\n（端末のカードと、GitHub に送ったものは残る。鍵はこの端末から消える）')) { await sync.disconnect(); await shelf.disconnect(); await loadBooks(); await renderShelfLink(); } };
 
 // ---- オフライン起動 ----------------------------------------------------------
 // 新しい版は、書いている途中で入れ替えない。「更新する」を押すか、アプリを閉じて開き直したときに替わる
@@ -1031,3 +1075,5 @@ await Promise.all([splash(), route()]);
 if (!location.hash || location.hash === '#') $('cardNew').focus({preventScroll: true});
 // 最初の画面を出してから送り始める。ほかの端末の分を取り込んだら、開いている画面に反映する（入力中のものは替えない）
 await sync.start({notify: () => { renderSync(); }, pulled: () => onOtherTab({store: location.hash.startsWith('#work/') ? 'works' : location.hash.startsWith('#flow/') ? 'flows' : 'cards'})});
+renderShelfLink();   // SETTINGS で開いたときは、接続を読み込む前に描いているので描き直す
+await shelf.start(() => { loadBooks(); if (location.hash === '#settings') renderShelfLink(); });

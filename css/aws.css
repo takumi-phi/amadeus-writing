@@ -36,6 +36,13 @@ details.rev pre,.preview{white-space:pre-wrap;overflow-wrap:anywhere;font:inheri
 .source-fields .row{margin:0 0 8px}
 .book-pick{margin:0 0 8px;color:var(--muted)}
 .source-fields .row>input{min-width:120px}
+/* 書名の候補 */
+.sug{flex:1 0 100%;order:1;list-style:none;margin:0;padding:0;max-height:300px;overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--panel);border:1px solid var(--accent);border-radius:7px}
+.sug li{min-height:44px;padding:8px 12px;border-top:1px solid var(--line);cursor:pointer;overflow-wrap:anywhere}
+.sug li:first-child{border-top:0}
+.sug b{display:block;font-size:15px;line-height:1.5}.sug small{color:var(--muted);font-size:12px}
+.sug li[aria-selected=true]{background:var(--soft)}
+@media (hover:hover){.sug li:hover{background:var(--soft)}}
 .source-fields .row>input.loc{flex:0 1 160px}
 .quote-mode #cardNew,.quote-mode #cardText{border-left:3px solid var(--accent);font-family:"Hiragino Mincho ProN","Yu Mincho",serif}
 li.quote{border-left:3px solid var(--accent);padding-left:12px}
@@ -104,6 +111,7 @@ li.reading{border-left:3px solid var(--ok-line,#3d5c55);padding-left:12px}
 .tree .ops button{min-height:44px;padding:4px 12px;font-size:13px}
 @media (max-width:520px){
   .source-fields .row>input,.source-fields .row>input.loc{flex-basis:100%}
+  .sug{order:0}        /* 狭い画面では書名欄のすぐ下（広い画面では著者欄と並んだ段の下） */
   #cardNew{min-height:32vh}
   .write-row .small{flex-basis:100%}
   .write-row button{flex:1}
