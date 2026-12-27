@@ -2,10 +2,10 @@
 // 一覧とハッシュは npm run sw で書き込む。届いたファイルが一覧と違えば新しい版を採用せず、今の版で動き続ける
 /* LIST */
 const FILES = {
-  "index.html": "f7c49e6f45df4fd8410813c6cde8d1765f585c16a7467cd222e8b98bfd62b981",
+  "index.html": "bb58f63c58253d0ba8079ee7a3b0b14ae9f544d5576271bc12e4f95fe61d699a",
   "manifest.webmanifest": "d330e33fe57d4a205c1ffc26a5d3fcf5f0c7aea335f2753791bb93f988d99d60",
   "css/aws.css": "99d49b01d49119b741f1354f154ba8ae41255a817c7449c8150d4bc53e0ed5bd",
-  "css/math.css": "9f11bef75c955346c7f288151a170b241ed22a16457eaa628349d232eba9a139",
+  "css/math.css": "455b3c88fe3b030ad4a91e102d6f174399ee8f54ae15d9d5c305bfaee4dc1612",
   "css/nixie.css": "b5fb610b7651ecf5ddab205474e4bfc08164393da5103e3d2f11db2dfb19db56",
   "css/style.css": "89781b068b3a7d5f51990d109912b19d7329ff5c52ba99833be1526d990215b6",
   "js/app.js": "2f9427306ee0a24423ec928f24e1c06233f51e2f2cda98529681dd4bd509dc1f",
