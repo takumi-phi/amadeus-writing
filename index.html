@@ -327,7 +327,7 @@
       <dt>保存</dt><dd id="setStorage"></dd>
       <dt>永続化</dt><dd id="setPersist"></dd>
       <dt>動き</dt><dd id="setMotion"></dd>
-      <dt>版</dt><dd>v0.7.2（オフライン起動・外部への自動保存・明るい表示・フロー・系統樹・カード・引用カード（出典の自動入力）・点検読書・断章集と随筆・版の履歴・取り込み）</dd>
+      <dt>版</dt><dd>v0.8.0（蔵書との連携・オフライン起動・外部への自動保存・明るい表示・フロー・系統樹・カード・引用カード（出典の自動入力）・点検読書・断章集と随筆・版の履歴・取り込み）</dd>
     </dl>
 
     <h2>オフラインで使う</h2>
@@ -350,8 +350,21 @@
       <label for="syncToken">鍵</label>
       <input id="syncToken" type="password" placeholder="github_pat_…" autocomplete="off">
       <p class="actions"><button id="syncConnect" class="primary">つなぐ</button></p>
-      <p class="muted small">鍵はこの端末の中だけに置く。同じ takumi-phi.github.io にあるほかのアプリからも技術的には読めるので、ほかのリポジトリの権限は付けない。</p>
+      <p class="muted small">鍵はこの端末の中だけに置く。同じ takumi-phi.github.io にあるほかのアプリからも技術的には読めるので、ほかのリポジトリの権限は付けない（下の「蔵書とつなぐ」を使うときだけ、蔵書のリポジトリも足す）。</p>
     </div>
+
+    <h2>蔵書とつなぐ</h2>
+    <p class="muted small">Amadeus Library の本を、引用と点検読書の出典の候補に出す。蔵書は読むだけで、書き換えない。</p>
+    <p id="shelfInfo" role="status"></p>
+    <form id="shelfForm" hidden>
+      <ol class="small">
+        <li><a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">鍵の一覧</a>で自動保存の鍵を開き、Edit の Repository access に蔵書のリポジトリを足して Update を押す。鍵を貼り直す必要はない。</li>
+      </ol>
+      <label for="shelfRepo">蔵書のリポジトリ</label>
+      <input id="shelfRepo" placeholder="名前/リポジトリ名" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off">
+      <p class="actions"><button class="primary">蔵書とつなぐ</button></p>
+    </form>
+    <p class="actions" id="shelfOn" hidden><button id="shelfNow">蔵書を読み直す</button><button id="shelfOff" class="danger">蔵書とのつながりを解除</button></p>
   </section>
 </main>
 

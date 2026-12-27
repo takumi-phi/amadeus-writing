@@ -4,7 +4,9 @@
 - Amadeus（takumi-phi/amadeus）とは独立したアプリ。Amadeus 側のコード・データには手を入れない（2026-12-20 拓未決定「企画書どおり」）。
 - 見た目は Amadeus を踏襲する（css/style.css は Amadeus から複製、AWS固有は css/aws.css）。起動演出のあとは WRITE（カード入力）を出し、ほかの機能は MENU に入れる（拓未決定）。
 - ビルドなし・外部ライブラリなし。AIへの原稿送信はしない（未決）。
-- 外部通信は、拓未が設定した GitHub の非公開リポジトリへの自動保存（`js/sync.js`、`api.github.com` だけ）に限る（2026-12-26 拓未決定）。CSP をこれ以上緩めない。鍵をログ・バックアップ・送信内容に入れない。
+- 外部通信は拓未が許可した（職場では使わないため。2026-12-27 拓未決定。それまでは自動保存だけに限っていた）。今使っているのは `api.github.com` だけ：非公開リポジトリへの自動保存（`js/sync.js`）と、Amadeus Library の蔵書の読み取り（`js/shelf.js`）。通信先を足すときは CSP・README・Amadeus System の `allow` もそろえる。
+- 蔵書（`library.json`）は読むだけ。`js/shelf.js` から書き込まない。蔵書の控えをバックアップ・送信内容に入れない。
+- 鍵をログ・バックアップ・送信内容に入れない。
 - **index.html・js・css・icons・manifest を直したら `npm run sw` を実行し、`sw.js` も一緒にコミットする。** 忘れると、オフライン対応済みの端末に更新が届かない（`tests/offline.js` が見つける）。
 - 原稿データ・JSONバックアップをコミットしない。
 - データの形を変えたら `js/schema.js` の `SCHEMA` と `migrate()`、README の JSON形式を更新する。
