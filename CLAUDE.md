@@ -2,7 +2,7 @@
 
 - 要件の正本は Notion「AWS｜Amadeus Writing System 開発企画書（草案）」と「AWS｜第1回開発会議 議事録」。範囲外の機能を足さない。
 - Amadeus（takumi-phi/amadeus）とは独立したアプリ。Amadeus 側のコード・データには手を入れない（2026-12-20 拓未決定「企画書どおり」）。
-- 見た目は Amadeus を踏襲する（css/style.css は Amadeus から複製、AWS固有は css/aws.css）。起動演出のあとは WRITE（カード入力）を出し、ほかの機能は MENU に入れる（拓未決定）。
+- 見た目は Amadeus を踏襲する（css/style.css は Amadeus から複製、AWS固有は css/aws.css）。起動演出のあとは WRITE（カード入力）を出し、よく使う画面は上端のメニュー（.tabs、2026-12-27 拓未の依頼）、ほかの機能は MENU に入れる（拓未決定）。
 - ビルドなし・外部ライブラリなし（数式の KaTeX を除く）。AIへの原稿送信はしない（未決）。
 - 外部通信は拓未が許可した（職場では使わないため。2026-12-27 拓未決定。それまでは自動保存だけに限っていた）。今使っているのは `api.github.com` だけ：非公開リポジトリへの自動保存（`js/sync.js`）と、Amadeus Library の蔵書の読み取り（`js/shelf.js`）。通信先を足すときは CSP・README・Amadeus System の `allow` もそろえる。
 - 蔵書（`library.json`）は読むだけ。`js/shelf.js` から書き込まない。蔵書の控えをバックアップ・送信内容に入れない。

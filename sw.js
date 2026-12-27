@@ -2,13 +2,13 @@
 // 一覧とハッシュは npm run sw で書き込む。届いたファイルが一覧と違えば新しい版を採用せず、今の版で動き続ける
 /* LIST */
 const FILES = {
-  "index.html": "bb58f63c58253d0ba8079ee7a3b0b14ae9f544d5576271bc12e4f95fe61d699a",
+  "index.html": "961f713835bf407699107327f0a25e1d8343c66aa7768b2fd99a2e58bd11cc28",
   "manifest.webmanifest": "d330e33fe57d4a205c1ffc26a5d3fcf5f0c7aea335f2753791bb93f988d99d60",
-  "css/aws.css": "99d49b01d49119b741f1354f154ba8ae41255a817c7449c8150d4bc53e0ed5bd",
+  "css/aws.css": "d633e7ddc6e7bc8601f7101b0f97338beeae442ccb3c29135ae575d569679e51",
   "css/math.css": "455b3c88fe3b030ad4a91e102d6f174399ee8f54ae15d9d5c305bfaee4dc1612",
   "css/nixie.css": "b5fb610b7651ecf5ddab205474e4bfc08164393da5103e3d2f11db2dfb19db56",
   "css/style.css": "89781b068b3a7d5f51990d109912b19d7329ff5c52ba99833be1526d990215b6",
-  "js/app.js": "2f9427306ee0a24423ec928f24e1c06233f51e2f2cda98529681dd4bd509dc1f",
+  "js/app.js": "c1988b15294ff61b24780da17d36ab18566e5de91c26446e32c0767aff482955",
   "js/backup.js": "a2e72888f241c436d78bd989a4b8eba67b282753721a2b1361436ee1232a91f8",
   "js/config.js": "da6f4267dc95f6057109b41e53f9c61434bedf30d0e19e98ae125808126726a3",
   "js/flow.js": "884e2f8b83b6749f373dfc6bf663dbbc2e7930703a0e6dddf9d3c67a163d3070",

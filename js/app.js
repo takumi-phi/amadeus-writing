@@ -29,6 +29,9 @@ function show(name) {
     if (on && s.hidden) { s.hidden = false; s.classList.remove('entering'); void s.offsetWidth; s.classList.add('entering'); }
     else if (!on) s.hidden = true;
   }
+  // 上端のメニューで、今いる画面を示す。本や1枚のカードを開いている間は、その親を示す
+  const tab = {book: 'read', card: 'archive', work: 'build', flow: 'flows'}[name] || name;
+  for (const a of $('tabs').children) a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
 }
 
 // ---- 編集画面の保存（Amadeus の A-R01・A-R02・A-R04 と同じ規則） ----------
