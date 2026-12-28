@@ -81,7 +81,7 @@
     <p class="actions tight" id="bookLinkRow" hidden><a id="bookLink" class="newslink"><b>BOOK</b><span id="bookLinkText"></span></a></p>
     <ul id="recentList" class="list cards"></ul>
     <p class="muted" id="recentEmpty">まだカードがありません。</p>
-    <p class="actions tight"><a href="#archive" class="newslink"><b>ARCHIVE</b><span>すべてのカード</span></a></p>
+    <p class="actions tight"><a href="#archive" class="newslink"><b>ARCHIVE</b><span>すべてのカード</span></a><a href="#discover" class="newslink"><b>DISCOVER</b><span>提案を頼む</span></a></p>
   </section>
 
   <section id="menu" class="screen" data-screen="menu" hidden>
@@ -97,7 +97,7 @@
       <a href="#tree" class="newslink"><b>TREE</b><span>カードの系統樹</span></a>
       <a href="#field" class="newslink"><b>FIELD</b><span>カードを空間に置いて見る</span></a>
       <a href="#flows" class="newslink"><b>FLOW</b><span>条件分岐で考えの先を描く</span></a>
-      <a href="#discover" class="newslink"><b>DISCOVER</b><span>関連と論証の候補</span></a>
+      <a href="#discover" class="newslink"><b>DISCOVER</b><span>提案を頼む・集計</span></a>
       <a href="#settings" class="newslink"><b>SETTINGS</b><span>保存・版</span></a>
     </div>
   </section>
@@ -304,7 +304,14 @@
 
   <section class="screen" data-screen="discover" hidden>
     <h1>DISCOVER</h1>
-    <p class="muted">関連カードの提案と論証候補（第2・3号議案）。AIの役割・実行場所・原稿の外部送信の範囲が未決のため、v0.1では端末内の集計だけを示す。</p>
+    <h2>提案を頼む</h2>
+    <p class="muted small">Claude が保存先のカードをすべて読み、次の問いを3件まで出す。採るかどうかは自分で決める。</p>
+    <label for="askQ">問い（空でもよい）</label>
+    <textarea id="askQ" rows="2" maxlength="500"></textarea>
+    <p class="actions tight"><a id="askGo" class="primary-link" target="_blank" rel="noopener">提案を頼む</a></p>
+    <p id="askInfo" class="muted small" role="status"></p>
+    <p class="actions tight" id="askSetup" hidden><a href="#settings" class="newslink"><b>SETTINGS</b><span>外部への自動保存をつなぐ</span></a></p>
+    <h2>集計</h2>
     <ul id="discoverList" class="list"></ul>
   </section>
 
@@ -347,7 +354,7 @@
       <dt>保存</dt><dd id="setStorage"></dd>
       <dt>永続化</dt><dd id="setPersist"></dd>
       <dt>動き</dt><dd id="setMotion"></dd>
-      <dt>版</dt><dd>v0.14.0（空間表示 FIELD と3D・FLOW の候補・上端のメニュー・書名の候補・蔵書との連携・オフライン起動・外部への自動保存・明るい表示・フロー・系統樹・カード・引用カード（出典の自動入力）・点検読書・断章集と随筆・版の履歴・取り込み）</dd>
+      <dt>版</dt><dd>v0.15.0（提案を頼む・空間表示 FIELD と3D・FLOW の候補・上端のメニュー・書名の候補・蔵書との連携・オフライン起動・外部への自動保存・明るい表示・フロー・系統樹・カード・引用カード（出典の自動入力）・点検読書・断章集と随筆・版の履歴・取り込み）</dd>
     </dl>
 
     <h2>オフラインで使う</h2>
