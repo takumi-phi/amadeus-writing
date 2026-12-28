@@ -1,0 +1,91 @@
+// FIELD：カードを立体の場に置く。つながったカードのまとまりを一つの「場」とし、いちばん多くつながる一枚（中心）へほかの札が収束する。
+// つながりは TREE と同じ（記録した関係と、共通語からの候補）。DOMにもIndexedDBにも依存しない純粋関数（tests/field.js で試す）。
+// 乱数は使わない。同じカードからは、いつも同じ形になる
+import {buildTree, walk} from './tree.js';
+
+const hash = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 16777619); h ^= h >>> 15; h = Math.imul(h, 2246822507); return (h ^ h >>> 13) >>> 0; };
+const GOLD = Math.PI * (3 - Math.sqrt(5));
+const sphere = (i, n) => { const y = 1 - 2 * (i + .5) / n, r = Math.sqrt(1 - y * y), a = i * GOLD; return [Math.cos(a) * r, y, Math.sin(a) * r]; };
+export const fieldName = i => i < 24 ? String.fromCharCode(945 + i + (i > 16 ? 1 : 0)) : String(i + 1);      // α β γ …（語末のςは飛ばす）
+
+// 返り値：{nodes: [{card, field, core, degree, x, y, z}], edges: [{a, b, types: [{type, from}], guess, words}], fields: [{core, size, x, y, z, r}], radius, alone}
+// field は場の番号（大きい順）。どこともつながらない札は -1 で、いちばん外側に置く
+export function buildField(cards, opts) {
+  const tree = buildTree(cards, opts), nodes = [...cards].sort((a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id)).map(card => ({card, field: -1, core: false, degree: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0}));
+  const at = new Map(nodes.map((n, i) => [n.card.id, i])), pairs = new Map(), edges = [];
+  const join = (from, to) => { const a = Math.min(from, to), b = Math.max(from, to), k = a + ',' + b; let e = pairs.get(k); if (!e) { e = {a, b, types: [], guess: false, words: []}; pairs.set(k, e); edges.push(e); } return e; };
+  nodes.forEach((n, i) => { for (const l of n.card.links) { const j = at.get(l.to); if (j !== undefined && j !== i) join(i, j).types.push({type: l.type, from: i}); } });
+  for (const r of tree.roots) for (const {node} of walk(r)) if (node.edge?.guess) { const e = join(at.get(node.card.id), at.get(node.edge.parent)); if (!e.types.length) { e.guess = true; e.words = node.edge.words; } }
+
+  // つながりをたどって場に分ける
+  const up = nodes.map((_, i) => i), top = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  for (const e of edges) { up[top(e.a)] = top(e.b); nodes[e.a].degree += e.guess ? .5 : 1; nodes[e.b].degree += e.guess ? .5 : 1; }
+  const groups = new Map(); nodes.forEach((n, i) => { const t = top(i); if (!groups.has(t)) groups.set(t, []); groups.get(t).push(i); });
+  const list = [...groups.values()].filter(g => g.length > 1).sort((a, b) => b.length - a.length || a[0] - b[0]);
+  const fields = []; let radius = 60;
+  list.forEach((g, f) => {
+    const core = g.reduce((m, i) => nodes[i].degree > nodes[m].degree ? i : m, g[0]), r = 36 + 26 * Math.cbrt(g.length);
+    // 大きい場を真ん中に、残りは重ならない所まで外へずらして置く
+    let p = [0, 0, 0];
+    if (f) search: for (let d = r; ; d += 20) for (let i = 0; i < 40; i++) { const s = sphere((i * 7 + f * 11) % 40, 40); p = [s[0] * d, s[1] * d * .7, s[2] * d]; if (fields.every(o => Math.hypot(o.x - p[0], o.y - p[1], o.z - p[2]) > (o.r + r) * 1.05)) break search; }
+    fields.push({core, size: g.length, x: p[0], y: p[1], z: p[2], r}); radius = Math.max(radius, Math.hypot(...p) + r);
+    for (const i of g) {
+      const n = nodes[i], h = hash(n.card.id), s = sphere(h % 997, 997), d = i === core ? 0 : r * (1.6 + (h >>> 12) % 100 / 100);
+      n.field = f; n.core = i === core; n.x = p[0] + s[0] * d; n.y = p[1] + s[1] * d; n.z = p[2] + s[2] * d;
+    }
+  });
+  const alone = nodes.filter(n => n.field < 0), shell = radius + (alone.length ? 10 : 0);
+  alone.forEach((n, i) => { const s = sphere(i, alone.length), d = shell + hash(n.card.id) % 40; n.x = s[0] * d; n.y = s[1] * d * .7; n.z = s[2] * d; });
+  const big = list[0]?.length || 0;
+  return {nodes, edges, fields, members: list, radius: alone.length ? shell + 40 : radius, alone: alone.length, step: 0, steps: big ? Math.max(40, Math.min(200, Math.round(6e7 / (big * big)))) : 0};
+}
+
+// 一段進める。中心は動かさず、つながりのばねと中心の引力で寄せ、近すぎる札は離す。終わりに近いほど小さく動かす
+export function settle(f) {
+  if (f.step >= f.steps) return false;
+  const N = f.nodes, k = 1 - f.step / f.steps;
+  for (const e of f.edges) {
+    const a = N[e.a], b = N[e.b], dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz) || 1, w = (e.guess ? .03 : .08) * (d - (e.guess ? 74 : 58)) / d;
+    a.vx += dx * w; a.vy += dy * w; a.vz += dz * w; b.vx -= dx * w; b.vy -= dy * w; b.vz -= dz * w;
+  }
+  f.members.forEach((g, i) => {
+    const c = f.fields[i];
+    for (let p = 0; p < g.length; p++) {
+      const a = N[g[p]];
+      for (let q = p + 1; q < g.length; q++) {
+        const b = N[g[q]], dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d2 = dx * dx + dy * dy + dz * dz + 1; if (d2 > 14400) continue;
+        const w = 2600 / (d2 * Math.sqrt(d2)); a.vx -= dx * w; a.vy -= dy * w; a.vz -= dz * w; b.vx += dx * w; b.vy += dy * w; b.vz += dz * w;
+      }
+      const dx = c.x - a.x, dz = c.z - a.z;
+      a.vx += dx * .012 - dz * .02 * k; a.vy += (c.y - a.y) * .016; a.vz += dz * .012 + dx * .02 * k;      // 渦を巻きながら寄る
+    }
+    for (const j of g) { const n = N[j]; if (n.core) { n.x = c.x; n.y = c.y; n.z = c.z; n.vx = n.vy = n.vz = 0; continue; }
+      const v = Math.hypot(n.vx, n.vy, n.vz), m = Math.min(1, 14 / (v || 1)) * (.25 + .75 * k); n.x += n.vx * m; n.y += n.vy * m; n.z += n.vz * m; n.vx *= .72; n.vy *= .72; n.vz *= .72; }
+  });
+  f.step++; return f.step < f.steps;
+}
+// 場を通る世界線の束：遠くから来て中心で絞られ、また広がる。飾りであり、つながりを表すものではない
+export function streams(field, i, count) {
+  const h = hash('f' + i), [ax, ay, az] = sphere(h % 61, 61), len = Math.hypot(ax, az) || 1, u = [-az / len, 0, ax / len], w = [ay * u[2], az * u[0] - ax * u[2], -ay * u[0]], out = [];
+  for (let k = 0; k < count; k++) {
+    const q = hash(i + ':' + k), a0 = k * GOLD, wide = .45 + (q % 100) / 130, off = ((q >>> 8) % 100 / 100 - .5) * .1, line = [];
+    for (let s = -12; s <= 12; s++) { const t = s / 12, spread = field.r * (.05 + wide * Math.abs(t) ** 1.7 * 1.25), a = a0 + t * 1.5, along = field.r * (t * 1.75 + off), c = Math.cos(a) * spread, d = Math.sin(a) * spread;
+      line.push({x: field.x + ax * along + u[0] * c + w[0] * d, y: field.y + ay * along + w[1] * d, z: field.z + az * along + u[2] * c + w[2] * d}); }
+    out.push(line);
+  }
+  return out;
+}
+// 全部の札が入る中央と半径
+export function extent(f) {
+  if (!f.nodes.length) return {x: 0, y: 0, z: 0, r: 60};
+  const c = {}; for (const a of ['x', 'y', 'z']) { let lo = Infinity, hi = -Infinity; for (const n of f.nodes) { lo = Math.min(lo, n[a]); hi = Math.max(hi, n[a]); } c[a] = (lo + hi) / 2; }
+  c.r = Math.max(50, f.nodes.reduce((m, n) => Math.max(m, Math.hypot(n.x - c.x, n.y - c.y, n.z - c.z)), 0)); return c;
+}
+export const near = (f, i) => f.edges.filter(e => e.a === i || e.b === i).map(e => ({e, i: e.a === i ? e.b : e.a}));
+
+// 見る向き：yaw・pitch で回し、奥行きで縮める。返り値の s は縮尺、z は手前ほど大きい
+export function project(p, v) {
+  const x = p.x - v.x, y = p.y - v.y, z = p.z - v.z, cy = Math.cos(v.yaw), sy = Math.sin(v.yaw), cp = Math.cos(v.pitch), sp = Math.sin(v.pitch);
+  const X = x * cy - z * sy, Z = x * sy + z * cy, Y = y * cp - Z * sp, D = y * sp + Z * cp, s = v.zoom * 900 / Math.max(120, 900 - D);
+  return {x: v.w / 2 + X * s, y: v.h / 2 + Y * s, s, z: D};
+}

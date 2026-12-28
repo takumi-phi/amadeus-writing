@@ -65,6 +65,20 @@ li.reading{border-left:3px solid var(--ok-line,#3d5c55);padding-left:12px}
 #syncInfo{margin:8px 0}#syncInfo.bad{color:var(--accent-hi)}
 #syncSetup ol{padding-left:1.4em}
 #update button{margin-left:8px}
+/* FIELD：カードの場 */
+.viewseg{gap:0}.viewseg a{min-height:44px;min-width:84px;display:grid;place-items:center;border:1px solid var(--line);color:var(--muted);text-decoration:none;font-size:14px;background:var(--bg)}
+.viewseg a:first-child{border-radius:6px 0 0 6px}.viewseg a:last-child{border-radius:0 6px 6px 0;margin-left:-1px}
+.viewseg a[aria-current]{border-color:var(--accent);color:var(--accent-hi);position:relative}
+.fieldbox{position:relative;border:1px solid var(--line);border-radius:6px;background:var(--bg);overflow:hidden}
+#fieldCanvas{display:block;width:100%;height:min(62vh,640px);touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none}
+#fieldCanvas:active{cursor:grabbing}#fieldCanvas:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+[data-screen=field] .treebar{margin-top:10px}
+.fieldops{position:absolute;right:10px;bottom:10px;display:flex;gap:6px}.fieldops button{min-width:44px;padding:0 10px}
+#fieldInfo{position:absolute;left:12px;top:8px;margin:0;font-size:12px;pointer-events:none}
+.fieldsel{border:1px solid var(--line);border-radius:6px;padding:10px 14px;margin-top:12px;background:var(--panel)}
+.fieldsel h2{margin:0 0 4px;border:0;padding:0;font-size:16px;letter-spacing:0;color:var(--fg);overflow-wrap:anywhere}
+.fieldsel ul{list-style:none;margin:8px 0;padding:0}.fieldsel li{border-top:1px solid var(--line)}
+.fieldsel li button{width:100%;text-align:left;border:0;background:none;padding:8px 0;min-height:44px;overflow-wrap:anywhere}
 /* FLOW：緑＝実際に進めた道 */
 .sublinks>:last-child:nth-child(odd){grid-column:1/-1}
 .flbox{overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--sink,#060608);padding:18px;-webkit-overflow-scrolling:touch}

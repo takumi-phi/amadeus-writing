@@ -5,6 +5,8 @@ import {buildTree, walk, treeMarkdown, kindLabel, pairKey} from './tree.js';
 import {flat, locate, pathTo, nodeText, chipsFor, relatedCards, setWalked, removeNode, layout, flowMarkdown, newNode} from './flow.js';
 import * as sync from './sync.js';
 import * as shelf from './shelf.js';
+import {buildField, near, fieldName} from './field.js';
+import {fieldView} from './fieldview.js';
 import {SPLASH, BRANCH} from './config.js';
 import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard, booksFrom, findBook, searchBooks, cardsOfBook, readType, bookMarkdown} from './text.js';
 
@@ -30,7 +32,7 @@ function show(name) {
     else if (!on) s.hidden = true;
   }
   // 上端のメニューで、今いる画面を示す。本や1枚のカードを開いている間は、その親を示す
-  const tab = {book: 'read', card: 'archive', work: 'build', flow: 'flows'}[name] || name;
+  const tab = {book: 'read', card: 'archive', work: 'build', flow: 'flows', field: 'tree'}[name] || name;
   for (const a of $('tabs').children) a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
 }
 
@@ -163,6 +165,7 @@ async function route() {
     case 'flows': await renderFlows(); show('flows'); break;
     case 'flow': if (flowEd.rec?.id === arg) { show('flow'); break; } if (await flowEd.open(arg)) { show('flow'); renderFlow(); flowHome(); } else location.hash = '#flows'; break;
     case 'tree': await renderTree(arg || ''); show('tree'); $('treeBox').querySelector('.here')?.scrollIntoView({block: 'center'}); break;
+    case 'field': show('field'); await renderField(arg || ''); break;
     case 'discover': await renderDiscover(); show('discover'); break;
     case 'export': await renderExport(); show('export'); break;
     case 'settings': await renderSettings(); show('settings'); break;
@@ -471,7 +474,7 @@ async function renderCardSide() {
   const wl = $('cardWorks'); wl.replaceChildren();
   for (const w of works) { const li = el('li'), a = el('a', w.title || '無題の篇'); a.href = '#work/' + w.id; const i = w.sections.findIndex(s => s.cards.includes(c.id)); li.append(a, el('span', '§' + (i + 1), 'muted small')); wl.append(li); }
   if (!works.length) wl.append(el('li', 'まだどの篇にも入っていない。', 'muted'));
-  $('cardTree').href = '#tree/' + c.id;
+  $('cardTree').href = '#tree/' + c.id; $('cardField').href = '#field/' + c.id;
   const o = $('cardOrigin');
   if (c.origin) {
     const w = await store.get('works', c.origin.workId);
@@ -922,6 +925,41 @@ $('deleteFlow').onclick = async () => {
   await store.remove('flows', f.id); await backup.markChanged();
   flowEd.close(); location.hash = '#flows';
 };
+
+// ---- FIELD：カードの場 --------------------------------------------------------
+let field = null, fieldKey = '', fview = null;
+$('fieldLevel').append(...[...$('treeLevel').options].map(o => new Option(o.text, o.value)));
+async function renderField(focus) {
+  const cards = await store.getAll('cards'), rejected = await store.getMeta(TREE_NO) || [], level = await store.getMeta(TREE_LEVEL) || 'normal';
+  $('fieldLevel').value = level;
+  const key = JSON.stringify([level, rejected, focus, cards.map(c => [c.id, c.updated]).sort()]);
+  if (key === fieldKey) { fview.wake(); return; }                         // 変わっていなければ、見ていた向きのまま
+  fieldKey = key; field = buildField(cards, {level, rejected});
+  $('fieldInfo').textContent = cards.length ? '場 ' + field.fields.length + ' · つながり ' + field.edges.length + (field.alone ? ' · 離れた札 ' + field.alone : '') : 'まだカードがありません。';
+  const pick = $('fieldPick'); pick.replaceChildren(new Option('カードを選ぶ', ''));
+  const group = (label, ids) => { if (!ids.length) return; const o = el('optgroup'); o.label = label; o.append(...ids.map(i => new Option(cardTitle(field.nodes[i].card, 30), String(i)))); pick.append(o); };
+  field.members.forEach((g, f) => group('場 ' + fieldName(f), g));
+  group('離れた札', field.nodes.flatMap((n, i) => n.field < 0 ? [i] : []));
+  fview ??= fieldView($('fieldCanvas'), {reduced: () => reduced.matches, onSelect: fieldPanel});
+  const at = field.nodes.findIndex(n => n.card.id === focus); fview.set(field, at < 0 ? null : at);
+}
+function fieldPanel(i) {
+  const box = $('fieldSel'); $('fieldPick').value = i === null ? '' : String(i); box.hidden = i === null; if (i === null) return;
+  const n = field.nodes[i], c = n.card, head = el('h2'), ul = el('ul'), go = el('p', null, 'actions tight');
+  if (kindLabel(c)) head.append(el('span', kindLabel(c), isQuote(c) ? 'qtag' : 'rtag')); head.append(cardTitle(c, 80));
+  const o = field.fields[n.field];
+  for (const {e, i: j} of near(field, i)) {
+    const li = el('li'), b = el('button'), other = cardTitle(field.nodes[j].card, 40);
+    if (e.guess) b.append(el('span', '候補', 'lt'), ' ' + other, el('small', ' 共通の語：' + e.words.join('・'), 'muted'));
+    else { for (const t of e.types) b.append(ltag(t.type), t.from === i ? ' → ' : ' ← '); b.append(other); }
+    b.onclick = () => fview.select(j); li.append(b); ul.append(li);
+  }
+  for (const [t, h] of [['カードを開く', '#card/'], ['系統を見る', '#tree/']]) { const a = el('a', null, 'newslink'); a.href = h + c.id; a.append(el('b', t)); go.append(a, ' '); }
+  box.replaceChildren(head, el('small', o ? '場 ' + fieldName(n.field) + '（' + o.size + '枚）· ' + (n.core ? 'この場の中心' : '中心：' + cardTitle(field.nodes[o.core].card, 24)) : 'まだどのカードともつながっていない', 'muted'), ul, go);
+}
+$('fieldPick').onchange = () => fview.select($('fieldPick').value === '' ? null : +$('fieldPick').value);
+$('fieldLevel').onchange = async () => { await store.setMeta(TREE_LEVEL, $('fieldLevel').value); await renderField(location.hash.split('/')[1] || ''); };
+$('fieldIn').onclick = () => fview.zoomBy(1.3); $('fieldOut').onclick = () => fview.zoomBy(1 / 1.3); $('fieldHome').onclick = () => fview.home();
 
 // ---- EXPORT：JSON・Markdown・取り込み -----------------------------------------
 async function renderExport() {
