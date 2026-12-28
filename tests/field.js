@@ -4,7 +4,7 @@ const mk = (id, text, n, links = []) => { const t = new Date(Date.UTC(2026, 11, 
 const S = [mk('a', '読書とは過去の哲学者との対話である', 1), mk('b', '本に「君は誤解している」と言ったら、誰の返事を待つのか', 2, [['反論', 'a']]), mk('c', '読書が対話なら、返事をしない著者とも対話できる', 3), mk('d', '沈黙も返事のうちに入る', 4, [['派生', 'b'], ['補足', 'a']]),
   mk('e', 'オースティンの言語行為論では、発話は行為である', 5), mk('f', '約束という発話は、言語行為としてどこで失敗するのか', 6), mk('h', '誓いは約束より重いか', 8, [['派生', 'f']]), mk('g', '朝の珈琲がうまい', 7), mk('i', '貴族とは何か', 9, [['補足', 'a']])];
 (async () => {
-  const {buildField, settle, near, project, fieldName} = await import('../js/field.js');
+  const {buildField, settle, near, project, fieldName} = await import('../js/field.js'), {buildSpace} = await import('../js/field.js');
   const run = (cards, o) => { const f = buildField(cards, o); while (settle(f)); return f; }, f = run(S), id = x => f.nodes.findIndex(n => n.card.id === x), dist = (p, q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
   ok(f.fields.length === 2 && f.fields[0].size === 5 && f.alone === 1, 'つながりごとに場に分ける');
   ok(f.nodes[f.fields[0].core].card.id === 'a' && f.nodes[id('a')].core, 'いちばん多くつながる一枚が中心');
@@ -16,6 +16,15 @@ const S = [mk('a', '読書とは過去の哲学者との対話である', 1), mk
   ok(run([mk('x', '甲', 1, [['派生', 'y'], ['補足', 'gone'], ['補足', 'x']]), mk('y', '乙', 2, [['反論', 'x']])]).edges.length === 1 && run([]).nodes.length === 0, '輪・自分・削除されたカードへの関係、空でも壊れない');
   ok(fieldName(0) === 'α' && fieldName(17) === 'σ' && fieldName(23) === 'ω', '場の名前');
   const c = project({x: 0, y: 0, z: 0}, {x: 0, y: 0, z: 0, yaw: 1, pitch: 1, zoom: 2, w: 100, h: 80}); ok(c.x === 50 && c.y === 40 && c.s === 2, '中央に映る');
+  const sp = buildSpace(f), flat = (a, b) => Math.hypot(sp.at[id(a)].x - sp.at[id(b)].x, sp.at[id(a)].z - sp.at[id(b)].z);
+  ok(f.nodes.every((n, i) => !i || sp.at[i].y < sp.at[i - 1].y), '3D：高さは書いた順、新しいほど上');
+  ok(flat('e', 'f') < flat('e', 'a') && flat('e', 'f') < flat('e', 'c') && flat('a', 'c') < flat('a', 'e'), '3D：語の近い札は床の上で近い');
+  ok(Math.abs(Math.hypot(sp.at[id('g')].x, sp.at[id('g')].z) - sp.R * .95) < .01 && sp.at.every(p => Math.hypot(p.x, p.z) <= sp.R), '3D：語の重ならない札は外の輪');
+  const g0 = buildField(S, {level: 'none'}), k0 = buildSpace(g0).kin(id('e')); ok(k0[0]?.i === id('f') && k0[0].words.includes('言語行為') && !sp.kin(id('e')).some(x => x.i === id('f')), '3D：つながっていない、語の近い札');
+  ok(!buildSpace(buildField(S, {level: 'none'}), {rejected: [await import('../js/tree.js').then(t => t.pairKey('e', 'f'))]}).kin(id('e')).some(x => x.i === id('f')), '3D：「違う」とした組は出さない');
+  ok(buildSpace(buildField([])).at.length === 0 && buildSpace(buildField([S[0]])).levels.length === 1, '3D：0枚・1枚でも壊れない');
+  const lots = Array.from({length: 1500}, (_, i) => mk('q' + i, ['対話', '言語行為', '差異と反復', '貴族', '沈黙'][i % 5] + 'の問い' + ['約束', '時間', '他者', '記憶'][i % 4], i)), t1 = Date.now(), ls = buildSpace(buildField(lots, {level: 'none'})), ms1 = Date.now() - t1;
+  ok(ls.at.every(p => Number.isFinite(p.x + p.y + p.z)) && ms1 < 12000, '3D：1500枚 ' + ms1 + 'ms');
   const many = Array.from({length: 1500}, (_, i) => mk('m' + i, '甲' + i, i, i ? [['派生', 'm' + (i * 7 % i || 0)]] : [])), t0 = Date.now(), big = run(many, {level: 'none'}), ms = Date.now() - t0;
   ok(big.nodes.every(n => Number.isFinite(n.x + n.y + n.z)) && ms < 8000, '1500枚の一つの場 ' + ms + 'ms');
 
@@ -39,6 +48,15 @@ const S = [mk('a', '読書とは過去の哲学者との対話である', 1), mk
   await p.click('#fieldHome'); ok(await p.locator('#fieldSel').isHidden(), '「全体」で戻る');
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'iPhone 幅ではみ出さない');
   ok(JSON.stringify((await p.evaluate(async () => (await import('./js/store.js')).getAll('cards'))).sort((x, y) => x.id < y.id ? -1 : 1)) === JSON.stringify([...S].sort((x, y) => x.id < y.id ? -1 : 1)), 'カードは書き換えない');
+  await p.click('[data-screen=field] .viewseg a[href="#space"]'); await p.waitForTimeout(1500);
+  ok(await p.locator('#spaceNote').isVisible() && await p.getAttribute('[data-screen=field] .viewseg a[href="#space"]', 'aria-current') === 'true' && await ink(p) > 2000, '「3D」へ切り替わる');
+  if (process.env.SHOT) await p.screenshot({path: process.env.SHOT.replace('.png', '-3d.png')});
+  await p.selectOption('#fieldLevel', 'none'); await p.waitForFunction(() => document.getElementById('fieldInfo').textContent.includes('つながり 5'));
+  await p.selectOption('#fieldPick', {label: 'オースティンの言語行為論では、発話は行為である'}); ok((await p.textContent('#fieldSel')).includes('語が近い札') && (await p.textContent('#fieldSel')).includes('言語行為'), '3D：語の近い札を一覧に出す');
+  await p.click('#fieldFull'); await p.waitForTimeout(900); const full = await p.locator('#fieldWrap').boundingBox(); ok(full.x === 0 && full.y === 0 && full.width === 390 && full.height === 844 && await p.locator('#fieldOut').isVisible(), '全画面');
+  if (process.env.SHOT) await p.screenshot({path: process.env.SHOT.replace('.png', '-full.png')});
+  await p.click('[data-screen=field] #fieldSel a:has-text("カードを開く")'); await p.waitForSelector('[data-screen=card]:not([hidden])'); ok(await p.evaluate(() => !document.body.classList.contains('noscroll')), 'ほかの画面へ移ると全画面をやめる');
+  await p.goto(url + '#field'); await p.waitForTimeout(300); ok(await p.locator('#fieldNote').isVisible(), '「空間」へ戻る'); await p.selectOption('#fieldLevel', 'normal'); await p.waitForFunction(() => document.getElementById('fieldInfo').textContent.includes('つながり 7'));
   await p.goto(url + '#card/f'); await p.click('#cardField'); await p.waitForSelector('#fieldSel:not([hidden])'); ok((await p.textContent('#fieldSel h2')).includes('約束という発話'), 'カード画面からその札へ寄る');
   await p.selectOption('#fieldLevel', 'none'); ok(await p.waitForFunction(() => document.getElementById('fieldInfo').textContent.includes('つながり 5')).then(() => true, () => false), '候補を出さない');
   const q = await open({viewport: {width: 1100, height: 850}, colorScheme: 'light', reducedMotion: 'reduce'}); await q.goto(url + '#field'); await still(q); const one = await q.evaluate(() => document.getElementById('fieldCanvas').toDataURL()); await q.waitForTimeout(400);

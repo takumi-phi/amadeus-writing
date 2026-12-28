@@ -47,6 +47,16 @@ function reasons(a, b, ta, tb) {
   return [...found].filter(k => ![...found].some(o => o !== k && o.includes(k))).map(k => [k, weigh(k)]).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]).slice(0, 3).map(x => x[0]);
 }
 
+// 語の近さ（FIELD の3Dで使う）。of[i] は近い順の [相手の番号, 余弦]。relation の有無は見ない
+export function likeness(list, {min = .05, keep = 8} = {}) {
+  const v = vectors(list), index = new Map(), of = list.map(() => []);
+  v.forEach((m, i) => {
+    const score = new Map(); for (const [k, w] of m) { for (const j of index.get(k) || []) score.set(j, (score.get(j) || 0) + w * v[j].get(k)); if (!index.has(k)) index.set(k, []); index.get(k).push(i); }
+    for (const [j, s] of score) if (s >= min) { of[i].push([j, s]); of[j].push([i, s]); }
+  });
+  return {of: of.map(a => a.sort((x, y) => y[1] - x[1] || x[0] - y[0]).slice(0, keep)), words: (i, j) => reasons(v[i], v[j], list[i].text, list[j].text)};
+}
+
 // 返り値：{roots: [node], alone: [card], confirmed, guessed}
 // node = {card, children, edge: null | {type, guess, parent, score, words}, cross: [{type, to}], size, latest}
 export function buildTree(cards, {level = 'normal', rejected = []} = {}) {

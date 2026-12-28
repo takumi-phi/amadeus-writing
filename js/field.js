@@ -1,7 +1,7 @@
 // FIELD：カードを立体の場に置く。つながったカードのまとまりを一つの「場」とし、いちばん多くつながる一枚（中心）へほかの札が収束する。
 // つながりは TREE と同じ（記録した関係と、共通語からの候補）。DOMにもIndexedDBにも依存しない純粋関数（tests/field.js で試す）。
 // 乱数は使わない。同じカードからは、いつも同じ形になる
-import {buildTree, walk} from './tree.js';
+import {buildTree, walk, likeness, pairKey} from './tree.js';
 
 const hash = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 16777619); h ^= h >>> 15; h = Math.imul(h, 2246822507); return (h ^ h >>> 13) >>> 0; };
 const GOLD = Math.PI * (3 - Math.sqrt(5));
@@ -83,9 +83,34 @@ export function extent(f) {
 }
 export const near = (f, i) => f.edges.filter(e => e.a === i || e.b === i).map(e => ({e, i: e.a === i ? e.b : e.a}));
 
+// ---- 3D：三つの軸に意味を持たせる。床の上の近さ＝語の近さ、高さ＝書いた順（上ほど新しい）、線＝つながり ----
+// f に {space: {at: [{x, y, z}], R, H, levels: [{y, at}], kin: i => [{i, words}]}} を足す。いちど作れば使い回す
+export function buildSpace(f, {rejected = []} = {}) {
+  if (f.space) return f.space;
+  const N = f.nodes.length, list = f.nodes.map(n => n.card), like = likeness(list), no = new Set(rejected), R = 50 + 15 * Math.sqrt(N), H = R * 1.15;
+  const p = list.map((c, i) => { const h = hash(c.id), r = R * .8 * Math.sqrt((h % 997) / 997), a = (h >>> 10) % 6283 / 1000; return {x: Math.cos(a) * r, z: Math.sin(a) * r, vx: 0, vz: 0}; });
+  const ties = []; like.of.forEach((a, i) => { for (const [j, s] of a) if (i < j || !like.of[j].some(x => x[0] === i)) ties.push([i, j, s]); });
+  const loose = like.of.map((a, i) => !a.length && !ties.some(t => t[1] === i)), T = N > 1 ? Math.max(50, Math.min(260, Math.round(8e7 / (N * N)))) : 0;
+  for (let t = 0; t < T; t++) {
+    const k = 1 - t / T;
+    for (const [i, j, s] of ties) { const a = p[i], b = p[j], dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz) || 1, w = (.02 + .16 * s) * (d - 16 - 90 * (1 - Math.min(1, s * 1.7))) / d; a.vx += dx * w; a.vz += dz * w; b.vx -= dx * w; b.vz -= dz * w; }
+    for (let i = 0; i < N; i++) { const a = p[i]; if (loose[i]) continue;
+      for (let j = i + 1; j < N; j++) { const b = p[j]; if (loose[j]) continue; const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz + 4; if (d2 > 1e4) continue; const w = 70 / d2 / Math.sqrt(d2) * 3; a.vx -= dx * w; a.vz -= dz * w; b.vx += dx * w; b.vz += dz * w; }
+      a.vx -= a.x * .006; a.vz -= a.z * .006; }
+    for (const a of p) { const v = Math.hypot(a.vx, a.vz), m = Math.min(1, 12 / (v || 1)) * (.2 + .8 * k); a.x += a.vx * m; a.z += a.vz * m; a.vx *= .7; a.vz *= .7; }
+  }
+  // 語の近い札どうしは内側、どの札とも語が重ならない札はいちばん外の輪に置く
+  const inner = p.filter((_, i) => !loose[i]), far = Math.max(1, ...inner.map(a => Math.hypot(a.x, a.z))), k = Math.min(1.6, R * .84 / far), out = loose.filter(Boolean).length; let o = 0;
+  const y = i => N > 1 ? H * (.5 - i / (N - 1)) : 0;
+  const at = p.map((a, i) => { if (!loose[i]) return {x: a.x * k, y: y(i), z: a.z * k}; const g = o++ / out * Math.PI * 2 + .6; return {x: Math.cos(g) * R * .95, y: y(i), z: Math.sin(g) * R * .95}; });
+  const n = Math.min(4, N), levels = Array.from({length: n}, (_, l) => { const i = n > 1 ? Math.round(l * (N - 1) / (n - 1)) : 0; return {y: y(i), at: list[i].created}; });
+  const kin = i => like.of[i].filter(([j]) => !f.edges.some(e => (e.a === i && e.b === j) || (e.a === j && e.b === i)) && !no.has(pairKey(list[i].id, list[j].id))).slice(0, 3).map(([j]) => ({i: j, words: like.words(i, j)})).filter(x => x.words.length);
+  return f.space = {at, R, H, levels, kin};
+}
+
 // 見る向き：yaw・pitch で回し、奥行きで縮める。返り値の s は縮尺、z は手前ほど大きい
 export function project(p, v) {
   const x = p.x - v.x, y = p.y - v.y, z = p.z - v.z, cy = Math.cos(v.yaw), sy = Math.sin(v.yaw), cp = Math.cos(v.pitch), sp = Math.sin(v.pitch);
-  const X = x * cy - z * sy, Z = x * sy + z * cy, Y = y * cp - Z * sp, D = y * sp + Z * cp, s = v.zoom * 900 / Math.max(120, 900 - D);
+  const X = x * cy - z * sy, Z = x * sy + z * cy, Y = y * cp - Z * sp, D = y * sp + Z * cp, cam = v.cam || 900, s = v.zoom * cam / Math.max(cam * .13, cam - D);
   return {x: v.w / 2 + X * s, y: v.h / 2 + Y * s, s, z: D};
 }
