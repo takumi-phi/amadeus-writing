@@ -5,10 +5,10 @@ import {isDate} from './merge.js';
 import {VERDICTS, DETAILS} from './ags.js';
 
 export const APP = 'amadeus-writing';
-export const SCHEMA = 6;            // JSONバックアップの形式版。形を変えたら上げ、migrate() に変換を足す（2：引用カード kind・source、3：出典に出版社 publisher、4：点検読書カード note、5：フロー flows、6：AGSの提案 proposals）
+export const SCHEMA = 7;            // JSONバックアップの形式版。形を変えたら上げ、migrate() に変換を足す（2：引用カード kind・source、3：出典に出版社 publisher、4：点検読書カード note、5：フロー flows、6：AGSの提案 proposals、7：近傍の書き込み asides）
 export const DB_NAME = 'amadeus-writing';
-export const DB_VERSION = 3;        // IndexedDBの版。ストアを増やしたら上げる（2：flows、3：proposals）
-export const STORES = ['cards', 'revisions', 'works', 'flows', 'proposals']; // バックアップ・統合の対象
+export const DB_VERSION = 4;        // IndexedDBの版。ストアを増やしたら上げる（2：flows、3：proposals、4：asides）
+export const STORES = ['cards', 'revisions', 'works', 'flows', 'proposals', 'asides']; // バックアップ・統合の対象
 export const BACKUP_WARN_DAYS = 7;
 
 // 第2号議案：カードどうしの関係（あとから記録する）。関係を持つ側のカードに保存する
@@ -18,6 +18,11 @@ export const KINDS = {thought: '思索', quote: '引用', reading: '点検読書
 export const READ_TYPES = ['要約', '構成', '主張', '引用', '概念', '疑問', '関連'];
 export const NOTE_TYPES = READ_TYPES.filter(t => t !== '引用');
 export const LINK_TYPES = ['補足', '反論', '派生', '具体例', '類似', '矛盾', '関係未確定'];
+
+// 近傍の書き込みの種類。独立したカードにするほどではないもの（2026-12-28 拓未の依頼）
+export const ASIDE_TYPES = ['補足', '疑問', '定義', '論拠', '反証', '文献', '着想'];
+// カードにするとき、元のカードとどの関係でつなぐか
+export const JOIN = {補足: '補足', 疑問: '派生', 定義: '補足', 論拠: '補足', 反証: '反論', 文献: '補足', 着想: '派生'};
 
 export const uid = () => crypto.randomUUID();
 export const now = () => new Date().toISOString();
@@ -91,11 +96,23 @@ function normalizeProposal(x) {
   return p;
 }
 
-export const NORMALIZE = {cards: normalizeCard, revisions: normalizeRevision, works: normalizeWork, flows: normalizeFlow, proposals: normalizeProposal};
+// 近傍：カード cardId に付く書き込み。カードとは別の記録にして、カード本文との書き換えの衝突を避ける。枚数・検索・篇・Markdown には出さない
+function normalizeAside(x) {
+  const a = base(x);
+  a.cardId = str(x.cardId); a.text = str(x.text);
+  a.type = ASIDE_TYPES.includes(x.type) ? x.type : '補足';
+  return a;
+}
+
+export const NORMALIZE = {cards: normalizeCard, revisions: normalizeRevision, works: normalizeWork, flows: normalizeFlow, proposals: normalizeProposal, asides: normalizeAside};
 
 export function newCard(text, extra = {}) {
   const t = now();
   return {id: uid(), created: t, updated: t, text, kind: 'thought', note: '', source: {author: '', title: '', publisher: '', locator: ''}, conceived: '', folders: [], links: [], origin: null, ...extra};
+}
+export function newAside(cardId, type, text) {
+  const t = now();
+  return {id: uid(), created: t, updated: t, cardId, type, text};
 }
 export function newWork(title = '') {
   const t = now();
@@ -131,6 +148,7 @@ export function migrate(data) {
   if (data.schema === 3) data = {...data, schema: 4};          // 3 → 4：note がないだけ
   if (data.schema === 4) data = {...data, schema: 5};          // 4 → 5：フローがないだけ
   if (data.schema === 5) data = {...data, schema: 6};          // 5 → 6：提案がないだけ
+  if (data.schema === 6) data = {...data, schema: 7};          // 6 → 7：近傍がないだけ
   if (data.schema === SCHEMA) return data;
   throw Error('対応していない形式版です（schema ' + data.schema + '）');
 }

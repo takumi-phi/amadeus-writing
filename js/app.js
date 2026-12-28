@@ -7,7 +7,8 @@ import * as sync from './sync.js';
 import * as shelf from './shelf.js';
 import {askUrl, askState} from './ask.js';
 import {VERDICTS, DETAILS, parseProposals} from './ags.js';
-import {buildField, buildSpace, addProposals, near, fieldName} from './field.js';
+import {asideBox, asidesOf} from './aside.js';
+import {buildField, buildSpace, addProposals, setAsides, near, fieldName} from './field.js';
 import {fieldView} from './fieldview.js';
 import {SPLASH, BRANCH} from './config.js';
 import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard, booksFrom, findBook, searchBooks, cardsOfBook, readType, bookMarkdown} from './text.js';
@@ -175,6 +176,15 @@ async function route() {
   }
   await renderAlert();
 }
+
+// ---- 近傍（aside.js）：カード画面と FIELD で同じ欄を使う -------------------
+const aside = asideBox({root: $('aside'), head: $('asideHead'), list: $('asideList'), type: $('asideType'), text: $('asideText'), save: $('asideSave'), cancel: $('asideCancel')}, {el, status, grow, changed: async card => {
+  await backup.markChanged(); const [name] = location.hash.slice(1).split('/');
+  if (name === 'card') { if (card) await renderCardSide(); return; }
+  if (name !== 'field' && name !== 'space') return;
+  if (card) return renderField(fieldAt, name === 'space');
+  setAsides(field, await store.getAll('asides')); fview.wake();
+}});
 
 // ---- A-UI-02 Branch Resolve ---------------------------------------------
 let resolving = false;
@@ -484,6 +494,7 @@ async function renderCardSide() {
     o.hidden = false;
   } else o.hidden = true;
   $('cardMeta').textContent = '作成 ' + when(c.created) + ' · 更新 ' + when(c.updated) + ' · ID ' + c.id.slice(0, 8);
+  await aside.show($('cardAside'), c.id);
   await renderRevs();
 }
 async function renderRevs() {
@@ -527,11 +538,13 @@ $('replyAdd').onclick = async () => {
 };
 $('deleteCard').onclick = async () => {
   const c = cardEd.rec;
-  if (!c || !confirm('「' + cardTitle(c) + '」を削除しますか？\n（篇に入っている場合、その節には「削除されたカード」と表示される）')) return;
+  if (!c) return; const notes = await asidesOf(c.id);
+  if (!confirm('「' + cardTitle(c) + '」を削除しますか？\n（' + (notes.length ? '近傍の書き込み' + notes.length + '件も消える。' : '') + '篇に入っている場合、その節には「削除されたカード」と表示される）')) return;
   clearTimeout(cardEd.timer); if (cardEd.saving) await cardEd.saving;
   await store.remove('cards', c.id);
   const revs = (await store.getAll('revisions')).filter(r => r.cardId === c.id);
   await store.removeMany('revisions', Object.fromEntries(revs.map(r => [r.id, now()])));
+  await store.removeMany('asides', Object.fromEntries((await asidesOf(c.id)).map(a => [a.id, now()])));
   await backup.markChanged();
   cardEd.close(); location.hash = '#archive';
 };
@@ -950,18 +963,21 @@ async function renderField(focus, space) {
   const cards = await store.getAll('cards'), rejected = await store.getMeta(TREE_NO) || [], level = await store.getMeta(TREE_LEVEL) || 'normal';
   $('fieldLevel').value = level;
   const asks = (await store.getAll('proposals')).sort((a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id)), off = asks.filter(p => p.verdict === '棄却').length;
+  const asides = await store.getAll('asides');
   const shown = asks.filter(p => p.verdict !== '棄却' || $('agsAll').checked), ask = JSON.stringify(shown.map(p => [p.id, p.updated]));
   $('agsAllRow').hidden = !off; $('agsAllText').textContent = '棄却した提案も出す（' + off + '）';
   const key = JSON.stringify([level, rejected, cards.map(c => [c.id, c.updated]).sort()]);
   if (key === fieldKey) {                                                 // 変わっていなければ、見ていた向きのまま
+    setAsides(field, asides);
     if (space) buildSpace(field, {rejected});
-    if (ask !== askKey) { askKey = ask; const id = fieldAt; addProposals(field, shown); fieldList(); const i = field.nodes.findIndex(n => n.card.id === id); fview.recast(i < 0 ? null : i); }
+    if (ask !== askKey) { askKey = ask; const id = fieldAt; addProposals(field, shown); fieldList(); const i = field.nodes.findIndex(n => n.card.id === id); setAsides(field, asides); fview.recast(i < 0 ? null : i); }
     fview.space(space);
-    const at = field.nodes.findIndex(n => n.card.id === focus); if (at >= 0) fview.select(at); return;
+    const at = field.nodes.findIndex(n => n.card.id === focus); if (at >= 0) fview.select(at); else if (fieldAt && !field.nodes.find(n => n.card.id === fieldAt)?.ask) await aside.show($('fieldAside'), fieldAt); return;
   }
+  if (!focus && fieldAt && aside.typing() && $('fieldAside').contains($('aside'))) focus = fieldAt;   // 近傍を書いている途中で作り直すときは、選んだ札を保つ
   fieldKey = key; field = buildField(cards, {level, rejected}); if (space) buildSpace(field, {rejected});
-  askKey = ask; addProposals(field, shown); fieldList();
-  fview ??= fieldView($('fieldCanvas'), {reduced: () => reduced.matches, onSelect: fieldPanel});
+  askKey = ask; addProposals(field, shown); setAsides(field, asides); fieldList();
+  fview ??= fieldView($('fieldCanvas'), {reduced: () => reduced.matches, onSelect: fieldPanel, onAside: id => aside.light(id)});
   const at = field.nodes.findIndex(n => n.card.id === focus); fview.set(field, at < 0 ? null : at, space);
 }
 function fieldList() {
@@ -974,8 +990,9 @@ function fieldList() {
   group('提案', field.nodes.flatMap((n, i) => n.ask ? [i] : []));
 }
 function fieldPanel(i) {
-  const box = $('fieldSel'); $('fieldPick').value = i === null ? '' : String(i); box.hidden = i === null; fieldAt = i === null ? '' : field.nodes[i].card.id; if (i === null) return;
-  if (field.nodes[i].ask) return askPanel(box, i);
+  const box = $('fieldSelBody'); $('fieldPick').value = i === null ? '' : String(i); $('fieldSel').hidden = i === null; fieldAt = i === null ? '' : field.nodes[i].card.id; if (i === null) return;
+  if (field.nodes[i].ask) { aside.hide(); return askPanel(box, i); }
+  aside.show($('fieldAside'), field.nodes[i].card.id);
   const n = field.nodes[i], c = n.card, head = el('h2'), ul = el('ul'), go = el('p', null, 'actions tight');
   if (kindLabel(c)) head.append(el('span', kindLabel(c), isQuote(c) ? 'qtag' : 'rtag')); head.append(cardTitle(c, 80));
   const o = field.fields[n.field];
@@ -1056,7 +1073,7 @@ $('file').onchange = async () => {
   let plan;
   try { plan = await backup.planImport(await f.text()); }
   catch (e) { alert('JSONを読み込めませんでした。AWSのバックアップ形式を確認してください。\n' + e.message); return; }
-  const names = {cards: 'カード', revisions: '版', works: '篇', flows: 'フロー', proposals: '提案'};
+  const names = {cards: 'カード', revisions: '版', works: '篇', flows: 'フロー', proposals: '提案', asides: '近傍'};
   let msg = plan.total + '件を読み込みます。';
   for (const [s, p] of Object.entries(plan.stores)) {
     if (!p.records.length && !p.removed) continue;
@@ -1177,7 +1194,7 @@ async function onOtherTab(msg) {
   if (location.hash.startsWith('#flow/') && flowEd.rec) return flowEd.other(msg);
   await route();
 }
-const flushAll = () => Promise.all([cardEd.flush(), workEd.flush(), flowEd.flush(), draftTimer ? keepDraft() : null]);
+const flushAll = () => Promise.all([cardEd.flush(), workEd.flush(), flowEd.flush(), aside.flush(), draftTimer ? keepDraft() : null]);
 addEventListener('pagehide', flushAll);
 document.addEventListener('visibilitychange', () => { if (document.hidden) flushAll(); });
 addEventListener('beforeunload', e => {

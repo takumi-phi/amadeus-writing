@@ -1,13 +1,16 @@
 // FIELD の描画と操作（canvas）。場の計算は field.js。何も保存しない
-import {settle, near, project, streams, extent, floatProposals, skyOf} from './field.js';
+import {settle, near, project, streams, extent, floatProposals, skyOf, glow} from './field.js';
 import {cardTitle} from './schema.js';
 
 const HUES = [26, 168, 345, 262, 205, 48, 130, 310];
-// opts: {reduced: () => 動きを減らすか, onSelect(i|null)}
+const BUDS = 40;                                                         // 近傍の点を並べる上限（一覧には全部出る）
+// opts: {reduced: () => 動きを減らすか, onSelect(i|null), onAside(id)}
 export function fieldView(canvas, opts) {
   const g = canvas.getContext('2d'), v = {x: 0, y: 0, z: 0, yaw: .5, pitch: .3, zoom: 1, w: 0, h: 0};
   let deep = false, move = null, kin = [], mix = 0;                            // deep: 3Dの並び
-  let f = null, sel = null, goal = null, raf = 0, spinUntil = 0, last = 0, pts = [], dpr = 1, flows = [];
+  let f = null, sel = null, goal = null, raf = 0, spinUntil = 0, last = 0, pts = [], dpr = 1, flows = [], buds = [];
+  const lamps = new Map();                                               // 光の輪。色ごとに一度だけ描き、大きさを変えて貼る
+  const lamp = (color, a) => { const k = color(a); let c = lamps.get(k); if (!c) { c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), q = x.createRadialGradient(64, 64, 0, 64, 64, 63); for (const [t, s] of [[0, 1], [.4, .55], [.8, .2], [.96, .13], [1, 0]]) q.addColorStop(t, color(a * s)); x.fillStyle = q; x.fillRect(0, 0, 128, 128); lamps.set(k, c); } return c; };
   const active = () => canvas.offsetParent !== null && !document.hidden;
   const kick = () => { if (!raf && f && active()) { last = 0; raf = requestAnimationFrame(frame); } };
   const whole = () => { if (deep) { const {R, H} = f.space, up = f.asks?.length ? -skyOf(f.space) + R * .06 : H / 2, down = H / 2 + R * .12, r = Math.hypot(R, (up + down) / 2); v.cam = r * 2.7; return {x: 0, y: (down - up) / 2 + R * .1, z: 0, r, zoom: Math.min(v.w * .47, v.h * .46) / r}; } const e = extent(f); v.cam = Math.max(900, e.r * 3); return {...e, zoom: Math.min(v.w * .43, v.h * .42) / e.r}; };
@@ -73,6 +76,11 @@ export function fieldView(canvas, opts) {
     g.setLineDash([]);
     const order = pts.map((_, i) => i).sort((a, b) => pts[a].z - pts[b].z);
     const askSize = i => Math.max(5, 8 * Math.sqrt(pts[i].s)), size = i => f.nodes[i].ask ? askSize(i) : Math.max(2.4, (f.nodes[i].core ? 7.5 : 4 + Math.min(3, f.nodes[i].degree * .5)) * Math.sqrt(pts[i].s));
+    buds = []; canvas.dataset.lit = f.nodes.filter(n => n.asides?.length).length;
+    for (const i of order) {                                             // 光の輪は札より先に敷く。広いほど近傍の書き込みが多い
+      const k = glow(f.nodes[i].asides?.length); if (!k) continue; const p = pts[i], r = size(i) + (5 + 21 * k) * Math.sqrt(p.s); if (p.x < -r || p.x > v.w + r || p.y < -r || p.y > v.h + r) continue;
+      g.globalAlpha = mine && !mine.has(i) ? .25 : 1; g.drawImage(lamp(a => tint(f.nodes[i].field, a), light ? .5 : .6), p.x - r, p.y - r, r * 2, r * 2);
+    }
     for (const i of order) {
       if (f.nodes[i].ask) {                                              // 提案：中が空の、破線の丸。引き受けたら中に点を入れる
         const p = pts[i], vd = f.nodes[i].card.verdict, r = askSize(i); g.globalAlpha = mine && !mine.has(i) ? .2 : vd === '保留' || vd === '棄却' ? .5 : 1; g.fillStyle = bg; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
@@ -84,13 +92,23 @@ export function fieldView(canvas, opts) {
       g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
       if (n.core || i === sel) { g.strokeStyle = i === sel ? hi : tint(n.field, .8); g.lineWidth = i === sel ? 2 : 1; g.beginPath(); g.arc(p.x, p.y, r + 4, 0, 7); g.stroke(); }
     }
+    let halo = 0;                                                        // 選んだ札の近傍を開く：破線の輪に、書き込みを一つずつ点で置く
+    if (sel !== null && f.nodes[sel].asides?.length) {
+      const p = pts[sel], ids = f.nodes[sel].asides.slice(-BUDS); let at = 0; halo = Math.max(42, size(sel) + 26, Math.min(76, ids.length * 26 / Math.PI / 2 + .1)); g.globalAlpha = 1; g.lineWidth = 1.2;
+      for (;; halo += 24) {
+        const row = ids.slice(at, at + Math.floor(Math.PI * 2 * halo / 26)); at += row.length;
+        g.strokeStyle = tint(f.nodes[sel].field, .7); g.setLineDash([3, 5]); g.beginPath(); g.arc(p.x, p.y, halo, 0, 7); g.stroke(); g.setLineDash([]);
+        row.forEach((id, k) => { const a = -Math.PI / 2 + k / row.length * Math.PI * 2, b = {id, x: p.x + Math.cos(a) * halo, y: p.y + Math.sin(a) * halo}; buds.push(b); g.fillStyle = tint(f.nodes[sel].field, 1, light ? 30 : 82); g.strokeStyle = bg; g.beginPath(); g.arc(b.x, b.y, 5, 0, 7); g.fill(); g.stroke(); });
+        if (at >= ids.length) break;
+      }
+    }
     // 題は、選んだ札・つながる札・中心・手前の順に、重ならないものだけ出す
-    const rank = i => (i === sel ? 4000 : mine?.has(i) ? 3000 : f.nodes[i].ask ? 2500 : f.nodes[i].core ? 2000 : 0) + pts[i].z, boxes = [...dates, [v.w - 270, v.h - 58, v.w, v.h]], dots = pts.length < 400 ? pts.map((p, i) => mine && !mine.has(i) ? {x: -99, y: -99} : p) : []; g.textBaseline = 'middle'; g.lineJoin = 'round'; let shown = 0;
+    const rank = i => (i === sel ? 4000 : mine?.has(i) ? 3000 : f.nodes[i].ask ? 2500 : f.nodes[i].core ? 2000 : 0) + pts[i].z, boxes = [...dates, ...buds.map(b => [b.x - 6, b.y - 6, b.x + 6, b.y + 6]), [v.w - 270, v.h - 58, v.w, v.h]], dots = pts.length < 400 ? pts.map((p, i) => mine && !mine.has(i) ? {x: -99, y: -99} : p) : []; g.textBaseline = 'middle'; g.lineJoin = 'round'; let shown = 0;
     for (const i of (mine ? [...mine] : order.slice()).sort((a, b) => rank(b) - rank(a))) {
       if (shown >= (v.w < 520 ? 14 : 30)) break;
       const p = pts[i], big = f.nodes[i].core || f.nodes[i].ask || i === sel; if (p.x < 0 || p.x > v.w || p.y < 0 || p.y > v.h) continue;
       g.font = `${big ? '600 13px' : '12px'} system-ui,-apple-system,"Hiragino Sans",sans-serif`;
-      const r = size(i) + 7; let put = null;
+      const r = (i === sel && halo ? halo + 5 : size(i)) + 7; let put = null;
       for (const len of big ? [18, 11, 7] : [13, 8]) {                   // 右・左・下・上の順に、点にも題にも重ならない所を探す。なければ短くする
         const t = cardTitle(f.nodes[i].card, len), w = g.measureText(t).width, mid = Math.max(6, Math.min(v.w - w - 6, p.x - w / 2));
         put = [[p.x + r, p.y], [p.x - r - w, p.y], [mid, p.y + r + 8], [mid, p.y - r - 8]].map(([x, y]) => ({t, x, y, box: [x - 3, y - 9, x + w + 3, y + 9]}))
@@ -143,6 +161,7 @@ export function fieldView(canvas, opts) {
   const end = e => {
     if (!touch.delete(e.pointerId) || e.type !== 'pointerup' || touch.size || moved > 6) return;
     const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let best = null, d = 26;
+    const bud = buds.map(b => [Math.hypot(b.x - x, b.y - y), b.id]).sort((a, b) => a[0] - b[0])[0]; if (bud && bud[0] < 13 && !(Math.hypot(pts[sel].x - x, pts[sel].y - y) < bud[0])) return opts.onAside?.(bud[1]);
     pts.forEach((p, i) => { const k = Math.hypot(p.x - x, p.y - y) - p.z * .002; if (k < d) { d = k; best = i; } });
     select(best);
   };

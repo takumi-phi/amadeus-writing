@@ -90,6 +90,12 @@ li.reading{border-left:3px solid var(--ok-line,#3d5c55);padding-left:12px}
 .full .fieldbox{flex:1;min-height:0;border:0;border-radius:0}.full #fieldCanvas{height:100%}
 .full .treebar{flex:none;margin:0;padding:8px 12px}.full .fieldsel{flex:none;max-height:36%;overflow:auto;margin:0 12px 8px}
 .noscroll{overflow:hidden}
+/* 近傍：カードのまわりの書き込み */
+#aside ul{list-style:none;margin:8px 0;padding:0}#aside li{border-top:1px solid var(--line);padding:8px 0 8px 8px;border-left:2px solid transparent}#aside li.lit{border-left-color:var(--accent);background:var(--soft)}
+#aside li p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}#aside textarea{width:100%}
+.asideops{display:flex;flex-wrap:wrap;gap:6px}#aside .asideops button{width:auto;min-height:44px;padding:4px 10px;font-size:13px;border:1px solid var(--line)}
+.lt.lt-反証{background:var(--soft);color:var(--accent-hi)}
+.fieldsel #aside{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
 /* FLOW：緑＝実際に進めた道 */
 .sublinks>:last-child:nth-child(odd){grid-column:1/-1}
 .flbox{overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--sink,#060608);padding:18px;-webkit-overflow-scrolling:touch}
@@ -120,7 +126,7 @@ li.reading{border-left:3px solid var(--ok-line,#3d5c55);padding-left:12px}
 @media (max-width:760px){.sheet{align-items:flex-end}.sheet .pn{border-radius:14px 14px 0 0}}
 /* 系統樹：実線＝記録した関係、破線＝候補 */
 .treebar{flex-wrap:wrap}
-.treebar>select{flex:1 1 160px;min-width:0}
+.treebar>select{flex:1 1 160px;min-width:0;min-height:44px}
 .tree{margin:18px 0 0;border-top:1px solid var(--line);padding-top:14px}
 .tree ul{list-style:none;margin:0;padding:0 0 0 22px}
 .tree>ul{padding-left:0}

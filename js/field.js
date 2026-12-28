@@ -81,6 +81,12 @@ export function extent(f) {
   const c = {}; for (const a of ['x', 'y', 'z']) { let lo = Infinity, hi = -Infinity; for (const n of f.nodes) { lo = Math.min(lo, n[a]); hi = Math.max(hi, n[a]); } c[a] = (lo + hi) / 2; }
   c.r = Math.max(50, f.nodes.reduce((m, n) => Math.max(m, Math.hypot(n.x - c.x, n.y - c.y, n.z - c.z)), 0)); return c;
 }
+// 近傍：札ごとに書き込みを持たせる（配置とつながりは変えない）。光の輪の広がりは件数の対数で、12件で頭打ち
+export function setAsides(f, list) {
+  const by = new Map(); for (const a of [...list].sort((a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id))) { if (!by.has(a.cardId)) by.set(a.cardId, []); by.get(a.cardId).push(a.id); }
+  for (const n of f.nodes) n.asides = !n.ask && by.get(n.card.id) || [];
+}
+export const glow = n => n > 0 ? Math.min(1, Math.log2(1 + n) / Math.log2(13)) : 0;
 export const near = (f, i) => [...f.edges, ...(f.asks || [])].filter(e => e.a === i || e.b === i).map(e => ({e, i: e.a === i ? e.b : e.a}));
 
 // ---- AGSの提案：まだカードではない点。カードの後ろに足し、場の計算や床の配置には加えない ----

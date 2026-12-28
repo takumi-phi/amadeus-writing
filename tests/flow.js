@@ -23,7 +23,7 @@ const {serve, launch, ok, finish, watch, noSplash, tall} = require('./helpers.js
   ok(F.flowMarkdown({title: 'T', nodes: sample()}, new Map()).includes('    - 〔なお疑うなら〕→ ↩ 1 へ'), 'Markdown');
   const n = NORMALIZE.flows({id: 'f', updated: '2026-12-24T00:00:00Z', nodes: [{id: 'a', t: 3, k: [{id: 'a'}, {id: 'x', to: 'gone'}, {id: 'y', to: 'a'}]}, null]});
   ok(n.nodes.length === 1 && n.nodes[0].t === '' && n.nodes[0].k.map(k => k.id).join() === 'y', '壊れたフローを直して読む');
-  ok(migrate({schema: 4, data: {}}).schema === 6, 'schema 4 のバックアップを読める');
+  ok(migrate({schema: 4, data: {}}).schema === 7, 'schema 4 のバックアップを読める');
 
   const {server, url} = await serve(), b = await launch(), errs = [];
   const ctx = await b.newContext({acceptDownloads: true, viewport: {width: 1100, height: 900}}); await noSplash(ctx);

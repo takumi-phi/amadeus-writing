@@ -1,7 +1,7 @@
 // 外部への自動保存：書いたものは先に端末へ保存し、つながったときに GitHub の非公開リポジトリへ送る。
 // - 送るのは JSON バックアップと同じ形の1ファイル。過去の版は GitHub の履歴に残る
 // - 保存先がほかの端末で進んでいたら、先に統合してから送る（store.js と同じ規則：新しい方を採り、削除は復活させない）。
-//   両方で書き換えていて負けた側の内容は、カードなら「版の履歴」、篇・フローなら控えとして残す
+//   両方で書き換えていて負けた側の内容は、カードなら「版の履歴」、篇・フロー・近傍の書き込みなら控えとして残す
 // - 書く直前に毎回、保存先が非公開かを確かめる。公開・確かめられないときは書かない
 // - 保存先に読めない記録が1件でもあれば、端末へ取り込まず、上書きもしない（手動の復元は、読めない分だけを飛ばす）
 // - 鍵と接続先は端末の設定（meta）にだけ置く。JSONバックアップにも送信内容にも入れない
@@ -11,7 +11,7 @@ import {now} from './schema.js';
 
 const API = 'https://api.github.com', FILE = 'amadeus-writing.json', CONFIG = 'sync', STATE = 'syncState';
 const EVERY = 60000;                       // 書いてから送るまでの間、失敗したときに試し直す間隔
-const COUNTED = ['cards', 'works', 'flows', 'proposals'];
+const COUNTED = ['cards', 'works', 'flows', 'proposals', 'asides'];
 
 const V = 2;                               // STATE の版。v0.7.1 までは印の付け漏れがありえたため、古ければ一度だけ保存先と突き合わせる
 
@@ -73,6 +73,8 @@ async function keepLosers(plan, since) {
     if (since && lose.updated <= since) continue;
     if (s === 'cards') {
       if (lose.text !== win.text) await store.put('revisions', {id: lose.id + '@' + lose.updated, cardId: lose.id, created: lose.updated, updated: now(), text: lose.text}, {touch: false});
+    } else if (s === 'asides') {
+      if (lose.text !== win.text) await store.put(s, {...lose, id: lose.id + '~' + lose.updated, updated: now()}, {touch: false});
     } else {
       const id = lose.id + '~' + lose.updated;
       if (!(await store.get(s, id))) await store.put(s, {...lose, id, updated: now(), title: (lose.title || '無題') + '（別の端末との控え）'}, {touch: false});
