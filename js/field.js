@@ -81,13 +81,39 @@ export function extent(f) {
   const c = {}; for (const a of ['x', 'y', 'z']) { let lo = Infinity, hi = -Infinity; for (const n of f.nodes) { lo = Math.min(lo, n[a]); hi = Math.max(hi, n[a]); } c[a] = (lo + hi) / 2; }
   c.r = Math.max(50, f.nodes.reduce((m, n) => Math.max(m, Math.hypot(n.x - c.x, n.y - c.y, n.z - c.z)), 0)); return c;
 }
-export const near = (f, i) => f.edges.filter(e => e.a === i || e.b === i).map(e => ({e, i: e.a === i ? e.b : e.a}));
+export const near = (f, i) => [...f.edges, ...(f.asks || [])].filter(e => e.a === i || e.b === i).map(e => ({e, i: e.a === i ? e.b : e.a}));
+
+// ---- AGSの提案：まだカードではない点。カードの後ろに足し、場の計算や床の配置には加えない ----
+// f.count はカードの枚数、f.asks は提案からもとのカードへの線
+export function addProposals(f, list) {
+  f.count ??= f.nodes.length; f.nodes.length = f.count; f.asks = []; f.floats = null;
+  const at = new Map(f.nodes.map((n, i) => [n.card.id, i]));
+  for (const p of list) {
+    const from = p.from.map(id => at.get(id)).filter(i => i !== undefined); if (!from.length) continue;
+    const b = f.nodes.length; f.nodes.push({card: p, ask: true, from, field: -1, core: false, degree: 0, x: 0, y: 0, z: 0}); for (const a of from) f.asks.push({a, b, types: [], guess: false, words: [], ask: true});
+  }
+}
+// 提案の場所。3Dでは、いちばん新しい札より上の「まだ書かれていない層」。空間では、もとの札の外側。k は並び替えの進み（0 空間、1 3D）
+export const skyOf = s => -s.H / 2 - s.R * .34;
+export function floatProposals(f, k) {
+  const list = f.nodes.slice(f.count ?? f.nodes.length); if (!list.length) return;
+  const mid = (get, n) => { const c = {x: 0, y: 0, z: 0}; for (const i of n.from) for (const a of ['x', 'y', 'z']) c[a] += get(i)[a] / n.from.length; return c; };
+  if (f.space && !f.floats) {                                            // 近すぎる提案は、床の上で離す
+    f.floats = []; const {R} = f.space;
+    for (const n of list) { const c = mid(i => f.space.at[i], n); let p = c; for (let j = 1; j < 60 && f.floats.some(o => Math.hypot(o.x - p.x, o.z - p.z) < R * .4); j++) { const a = j * GOLD, d = R * .13 * Math.sqrt(j) * 1.4; p = {x: c.x + Math.cos(a) * d, z: c.z + Math.sin(a) * d}; } f.floats.push({x: p.x, y: skyOf(f.space), z: p.z}); }
+  }
+  list.forEach((n, j) => {
+    const c = mid(i => f.nodes[i], n), o = f.fields[f.nodes[n.from[0]].field] || {x: 0, y: 0, z: 0, r: 40}, s = sphere(hash(n.card.id) % 97, 97), r = o.r + 24;
+    const d = [c.x - o.x, c.y - o.y, c.z - o.z].map((v, a) => v / r + s[a] * .7), l = Math.hypot(...d) || 1, p = {x: o.x + d[0] / l * r * 1.15, y: o.y + d[1] / l * r * 1.15, z: o.z + d[2] / l * r * 1.15}, q = f.floats?.[j] || p;
+    for (const a of ['x', 'y', 'z']) n[a] = p[a] + (q[a] - p[a]) * k;
+  });
+}
 
 // ---- 3D：三つの軸に意味を持たせる。床の上の近さ＝語の近さ、高さ＝書いた順（上ほど新しい）、線＝つながり ----
 // f に {space: {at: [{x, y, z}], R, H, levels: [{y, at}], kin: i => [{i, words}]}} を足す。いちど作れば使い回す
 export function buildSpace(f, {rejected = []} = {}) {
   if (f.space) return f.space;
-  const N = f.nodes.length, list = f.nodes.map(n => n.card), like = likeness(list), no = new Set(rejected), R = 50 + 15 * Math.sqrt(N), H = R * 1.15;
+  const N = f.count ?? f.nodes.length, list = f.nodes.slice(0, N).map(n => n.card), like = likeness(list), no = new Set(rejected), R = 50 + 15 * Math.sqrt(N), H = R * 1.15;
   const p = list.map((c, i) => { const h = hash(c.id), r = R * .8 * Math.sqrt((h % 997) / 997), a = (h >>> 10) % 6283 / 1000; return {x: Math.cos(a) * r, z: Math.sin(a) * r, vx: 0, vz: 0}; });
   const ties = []; like.of.forEach((a, i) => { for (const [j, s] of a) if (i < j || !like.of[j].some(x => x[0] === i)) ties.push([i, j, s]); });
   const loose = like.of.map((a, i) => !a.length && !ties.some(t => t[1] === i)), T = N > 1 ? Math.max(50, Math.min(260, Math.round(8e7 / (N * N)))) : 0;
@@ -104,7 +130,7 @@ export function buildSpace(f, {rejected = []} = {}) {
   const y = i => N > 1 ? H * (.5 - i / (N - 1)) : 0;
   const at = p.map((a, i) => { if (!loose[i]) return {x: a.x * k, y: y(i), z: a.z * k}; const g = o++ / out * Math.PI * 2 + .6; return {x: Math.cos(g) * R * .95, y: y(i), z: Math.sin(g) * R * .95}; });
   const n = Math.min(4, N), levels = Array.from({length: n}, (_, l) => { const i = n > 1 ? Math.round(l * (N - 1) / (n - 1)) : 0; return {y: y(i), at: list[i].created}; });
-  const kin = i => like.of[i].filter(([j]) => !f.edges.some(e => (e.a === i && e.b === j) || (e.a === j && e.b === i)) && !no.has(pairKey(list[i].id, list[j].id))).slice(0, 3).map(([j]) => ({i: j, words: like.words(i, j)})).filter(x => x.words.length);
+  const kin = i => i >= N ? [] : like.of[i].filter(([j]) => !f.edges.some(e => (e.a === i && e.b === j) || (e.a === j && e.b === i)) && !no.has(pairKey(list[i].id, list[j].id))).slice(0, 3).map(([j]) => ({i: j, words: like.words(i, j)})).filter(x => x.words.length);
   return f.space = {at, R, H, levels, kin};
 }
 

@@ -270,12 +270,19 @@
     <h1>FIELD</h1>
     <p class="row seg viewseg" role="group" aria-label="見せ方"><a href="#tree">樹形</a><a href="#field" aria-current="true">空間</a><a href="#space">3D</a></p>
     <p class="muted small" id="fieldNote">つながるカードは一つの場に集まり、いちばん多くつながる一枚へ収束する。実線は記録した関係、赤は反論・矛盾、破線は共通する語からの候補（奥の細い線の束は場の飾り）。指でなぞって回し、二本指で拡大、点を押すと寄る。</p>
-    <p class="muted small" id="spaceNote" hidden>三つの関連を一度に見る。<b>床の上の近さ</b>は語の近さ（目安）、<b>高さ</b>は書いた順で上ほど新しい、<b>線</b>はつながり（実線は記録した関係、赤は反論・矛盾、破線は候補）。どの札とも語が重ならない札は、いちばん外の輪に置く。札を選ぶと、つながっていないが語の近い札を点線で結ぶ。</p>
+    <p class="muted small" id="spaceNote" hidden>三つの関連を一度に見る。<b>床の上の近さ</b>は語の近さ（目安）、<b>高さ</b>は書いた順で上ほど新しい、<b>線</b>はつながり（実線は記録した関係、赤は反論・矛盾、破線は候補）。取り込んだ提案は、いちばん上の層に橙の太い破線で出る。どの札とも語が重ならない札は、いちばん外の輪に置く。札を選ぶと、つながっていないが語の近い札を点線で結ぶ。</p>
     <div id="fieldWrap"><div class="fieldbox"><canvas id="fieldCanvas" tabindex="0" role="img" aria-label="カードの場。下の「カードを選ぶ」からも選べる"></canvas>
       <div class="fieldops"><button id="fieldIn" aria-label="拡大">+</button><button id="fieldOut" aria-label="縮小">−</button><button id="fieldHome">全体</button><button id="fieldFull">全画面</button></div>
       <p class="muted" id="fieldInfo"></p></div>
     <div class="row treebar"><select id="fieldPick" aria-label="カードを選ぶ"></select><select id="fieldLevel" aria-label="候補の出し方"></select></div>
     <div id="fieldSel" class="fieldsel" hidden></div></div>
+    <p id="agsAllRow" hidden><label class="check"><input type="checkbox" id="agsAll"> <span id="agsAllText"></span></label></p>
+    <details class="rev" id="ags"><summary>提案を取り込む（Gennaiautopoiesis）</summary>
+      <p class="muted small"><a href="#discover">DISCOVER の「提案を頼む」</a>で Claude が出した「次の問い」を、橙の太い破線でもとのカードにつなぐ。提案はカードにはならず、本文の書き出しにも入らない。</p>
+      <textarea id="agsIn" rows="5" aria-label="提案の貼り付け" placeholder="Claude の返事を丸ごと、または最後のコードブロックを貼り付ける" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+      <div id="agsPlan"></div>
+      <p class="actions tight"><button id="agsCheck">中身を確かめる</button> <button id="agsAdd" class="primary" hidden></button></p>
+    </details>
   </section>
 
   <section class="screen" data-screen="flows" hidden>
@@ -354,7 +361,7 @@
       <dt>保存</dt><dd id="setStorage"></dd>
       <dt>永続化</dt><dd id="setPersist"></dd>
       <dt>動き</dt><dd id="setMotion"></dd>
-      <dt>版</dt><dd>v0.15.0（提案を頼む・空間表示 FIELD と3D・FLOW の候補・上端のメニュー・書名の候補・蔵書との連携・オフライン起動・外部への自動保存・明るい表示・フロー・系統樹・カード・引用カード（出典の自動入力）・点検読書・断章集と随筆・版の履歴・取り込み）</dd>
+      <dt>版</dt><dd>v0.16.0（提案を頼む・提案の取り込み・空間表示 FIELD と3D・FLOW の候補・上端のメニュー・書名の候補・蔵書との連携・オフライン起動・外部への自動保存・明るい表示・フロー・系統樹・カード・引用カード（出典の自動入力）・点検読書・断章集と随筆・版の履歴・取り込み）</dd>
     </dl>
 
     <h2>オフラインで使う</h2>

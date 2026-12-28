@@ -2,12 +2,13 @@
 // 原稿データはリポジトリに入れない（端末のIndexedDBとJSONバックアップだけに置く）。
 // 設計の根拠：Notion「AWS｜第1回開発会議 議事録」第1〜4号議案
 import {isDate} from './merge.js';
+import {VERDICTS, DETAILS} from './ags.js';
 
 export const APP = 'amadeus-writing';
-export const SCHEMA = 5;            // JSONバックアップの形式版。形を変えたら上げ、migrate() に変換を足す（2：引用カード kind・source、3：出典に出版社 publisher、4：点検読書カード note、5：フロー flows）
+export const SCHEMA = 6;            // JSONバックアップの形式版。形を変えたら上げ、migrate() に変換を足す（2：引用カード kind・source、3：出典に出版社 publisher、4：点検読書カード note、5：フロー flows、6：AGSの提案 proposals）
 export const DB_NAME = 'amadeus-writing';
-export const DB_VERSION = 2;        // IndexedDBの版。ストアを増やしたら上げる（2：flows）
-export const STORES = ['cards', 'revisions', 'works', 'flows']; // バックアップ・統合の対象
+export const DB_VERSION = 3;        // IndexedDBの版。ストアを増やしたら上げる（2：flows、3：proposals）
+export const STORES = ['cards', 'revisions', 'works', 'flows', 'proposals']; // バックアップ・統合の対象
 export const BACKUP_WARN_DAYS = 7;
 
 // 第2号議案：カードどうしの関係（あとから記録する）。関係を持つ側のカードに保存する
@@ -80,7 +81,17 @@ function normalizeFlow(x) {
   return f;
 }
 
-export const NORMALIZE = {cards: normalizeCard, revisions: normalizeRevision, works: normalizeWork, flows: normalizeFlow};
+// 提案：Claude との対話から取り込んだ「次の問い」（js/ags.js）。カードではないので、書き出し・検索・篇には出さない。from はもとにしたカード
+function normalizeProposal(x) {
+  const p = base(x);
+  p.question = str(x.question); p.text = str(x.text);
+  p.from = Array.isArray(x.from) ? [...new Set(x.from.filter(c => typeof c === 'string' && c))] : [];
+  p.detail = Object.fromEntries(Object.keys(DETAILS).map(k => [k, str(x.detail?.[k])]));
+  p.verdict = VERDICTS.includes(x.verdict) ? x.verdict : '未定';
+  return p;
+}
+
+export const NORMALIZE = {cards: normalizeCard, revisions: normalizeRevision, works: normalizeWork, flows: normalizeFlow, proposals: normalizeProposal};
 
 export function newCard(text, extra = {}) {
   const t = now();
@@ -119,6 +130,7 @@ export function migrate(data) {
   if (data.schema === 2) data = {...data, schema: 3};
   if (data.schema === 3) data = {...data, schema: 4};          // 3 → 4：note がないだけ
   if (data.schema === 4) data = {...data, schema: 5};          // 4 → 5：フローがないだけ
+  if (data.schema === 5) data = {...data, schema: 6};          // 5 → 6：提案がないだけ
   if (data.schema === SCHEMA) return data;
   throw Error('対応していない形式版です（schema ' + data.schema + '）');
 }

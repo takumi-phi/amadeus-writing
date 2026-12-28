@@ -6,7 +6,8 @@ import {flat, locate, pathTo, nodeText, chipsFor, relatedCards, setWalked, remov
 import * as sync from './sync.js';
 import * as shelf from './shelf.js';
 import {askUrl, askState} from './ask.js';
-import {buildField, buildSpace, near, fieldName} from './field.js';
+import {VERDICTS, DETAILS, parseProposals} from './ags.js';
+import {buildField, buildSpace, addProposals, near, fieldName} from './field.js';
 import {fieldView} from './fieldview.js';
 import {SPLASH, BRANCH} from './config.js';
 import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard, booksFrom, findBook, searchBooks, cardsOfBook, readType, bookMarkdown} from './text.js';
@@ -941,35 +942,47 @@ $('deleteFlow').onclick = async () => {
 };
 
 // ---- FIELD：カードの場 --------------------------------------------------------
-let field = null, fieldKey = '', fview = null;
+let field = null, fieldKey = '', askKey = '', fieldAt = '', fview = null;
 $('fieldLevel').append(...[...$('treeLevel').options].map(o => new Option(o.text, o.value)));
 async function renderField(focus, space) {
   for (const a of document.querySelectorAll('[data-screen=field] .viewseg a')) a.getAttribute('href') === (space ? '#space' : '#field') ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current');
   $('fieldNote').hidden = space; $('spaceNote').hidden = !space;
   const cards = await store.getAll('cards'), rejected = await store.getMeta(TREE_NO) || [], level = await store.getMeta(TREE_LEVEL) || 'normal';
   $('fieldLevel').value = level;
+  const asks = (await store.getAll('proposals')).sort((a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id)), off = asks.filter(p => p.verdict === '棄却').length;
+  const shown = asks.filter(p => p.verdict !== '棄却' || $('agsAll').checked), ask = JSON.stringify(shown.map(p => [p.id, p.updated]));
+  $('agsAllRow').hidden = !off; $('agsAllText').textContent = '棄却した提案も出す（' + off + '）';
   const key = JSON.stringify([level, rejected, cards.map(c => [c.id, c.updated]).sort()]);
   if (key === fieldKey) {                                                 // 変わっていなければ、見ていた向きのまま
-    if (space) buildSpace(field, {rejected}); fview.space(space);
+    if (space) buildSpace(field, {rejected});
+    if (ask !== askKey) { askKey = ask; const id = fieldAt; addProposals(field, shown); fieldList(); const i = field.nodes.findIndex(n => n.card.id === id); fview.recast(i < 0 ? null : i); }
+    fview.space(space);
     const at = field.nodes.findIndex(n => n.card.id === focus); if (at >= 0) fview.select(at); return;
   }
   fieldKey = key; field = buildField(cards, {level, rejected}); if (space) buildSpace(field, {rejected});
-  $('fieldInfo').textContent = cards.length ? '場 ' + field.fields.length + ' · つながり ' + field.edges.length + (field.alone ? ' · 離れた札 ' + field.alone : '') : 'まだカードがありません。';
-  const pick = $('fieldPick'); pick.replaceChildren(new Option('カードを選ぶ', ''));
-  const group = (label, ids) => { if (!ids.length) return; const o = el('optgroup'); o.label = label; o.append(...ids.map(i => new Option(cardTitle(field.nodes[i].card, 30), String(i)))); pick.append(o); };
-  field.members.forEach((g, f) => group('場 ' + fieldName(f), g));
-  group('離れた札', field.nodes.flatMap((n, i) => n.field < 0 ? [i] : []));
+  askKey = ask; addProposals(field, shown); fieldList();
   fview ??= fieldView($('fieldCanvas'), {reduced: () => reduced.matches, onSelect: fieldPanel});
   const at = field.nodes.findIndex(n => n.card.id === focus); fview.set(field, at < 0 ? null : at, space);
 }
+function fieldList() {
+  const asks = field.nodes.length - field.count;
+  $('fieldInfo').textContent = field.count ? '場 ' + field.fields.length + ' · つながり ' + field.edges.length + (field.alone ? ' · 離れた札 ' + field.alone : '') + (asks ? ' · 提案 ' + asks : '') : 'まだカードがありません。';
+  const pick = $('fieldPick'); pick.replaceChildren(new Option('カードを選ぶ', ''));
+  const group = (label, ids) => { if (!ids.length) return; const o = el('optgroup'); o.label = label; o.append(...ids.map(i => new Option(cardTitle(field.nodes[i].card, 30), String(i)))); pick.append(o); };
+  field.members.forEach((g, f) => group('場 ' + fieldName(f), g));
+  group('離れた札', field.nodes.flatMap((n, i) => n.field < 0 && !n.ask ? [i] : []));
+  group('提案', field.nodes.flatMap((n, i) => n.ask ? [i] : []));
+}
 function fieldPanel(i) {
-  const box = $('fieldSel'); $('fieldPick').value = i === null ? '' : String(i); box.hidden = i === null; if (i === null) return;
+  const box = $('fieldSel'); $('fieldPick').value = i === null ? '' : String(i); box.hidden = i === null; fieldAt = i === null ? '' : field.nodes[i].card.id; if (i === null) return;
+  if (field.nodes[i].ask) return askPanel(box, i);
   const n = field.nodes[i], c = n.card, head = el('h2'), ul = el('ul'), go = el('p', null, 'actions tight');
   if (kindLabel(c)) head.append(el('span', kindLabel(c), isQuote(c) ? 'qtag' : 'rtag')); head.append(cardTitle(c, 80));
   const o = field.fields[n.field];
   for (const {e, i: j} of near(field, i)) {
     const li = el('li'), b = el('button'), other = cardTitle(field.nodes[j].card, 40);
-    if (e.guess) b.append(el('span', '候補', 'lt'), ' ' + other, el('small', ' 共通の語：' + e.words.join('・'), 'muted'));
+    if (e.ask) b.append(el('span', '提案', 'lt lt-ask'), ' ' + other);
+    else if (e.guess) b.append(el('span', '候補', 'lt'), ' ' + other, el('small', ' 共通の語：' + e.words.join('・'), 'muted'));
     else { for (const t of e.types) b.append(ltag(t.type), t.from === i ? ' → ' : ' ← '); b.append(other); }
     b.onclick = () => fview.select(j); li.append(b); ul.append(li);
   }
@@ -978,6 +991,44 @@ function fieldPanel(i) {
   for (const [t, h] of [['カードを開く', '#card/'], ['系統を見る', '#tree/']]) { const a = el('a', null, 'newslink'); a.href = h + c.id; a.append(el('b', t)); go.append(a, ' '); }
   box.replaceChildren(head, el('small', o ? '場 ' + fieldName(n.field) + '（' + o.size + '枚）· ' + (n.core ? 'この場の中心' : '中心：' + cardTitle(field.nodes[o.core].card, 24)) : 'まだどのカードともつながっていない', 'muted'), ul, ...(kin.length ? [el('small', '語が近い札（つながりは未記録）', 'muted'), ku] : []), go);
 }
+// 提案の札：問い、もとにしたカード、添え書き、採否。採否は拓未が選ぶ。理由は求めない
+function askPanel(box, i) {
+  const p = field.nodes[i].card, head = el('h2'), ul = el('ul'), dl = el('dl', null, 'askmore'), row = el('p', null, 'row verdicts');
+  head.append(el('span', '提案', 'lt lt-ask'), ' ' + p.text);
+  for (const {i: j} of near(field, i)) { const li = el('li'), b = el('button', cardTitle(field.nodes[j].card, 40)); b.onclick = () => fview.select(j); li.append(b); ul.append(li); }
+  for (const [k, name] of Object.entries(DETAILS)) if (p.detail[k]) dl.append(el('dt', name), el('dd', p.detail[k]));
+  row.setAttribute('role', 'group'); row.setAttribute('aria-label', '採否');
+  for (const s of VERDICTS) { const b = el('button', s); b.setAttribute('aria-pressed', String(p.verdict === s)); b.onclick = () => judge(p, s); row.append(b); }
+  const del = el('button', '提案を消す', 'quiet'); del.onclick = async () => { if (!confirm('この提案を消しますか？\n（カードは消えない。残しておくなら「棄却」を選ぶ）')) return; await store.remove('proposals', p.id); await backup.markChanged(); fieldAt = ''; await redraw(); };
+  const gone = p.from.length - field.nodes[i].from.length;
+  box.replaceChildren(head, el('small', (p.question ? '自分の問い：' + p.question + ' · ' : '') + '取り込み ' + new Date(p.created).toLocaleDateString('ja-JP'), 'muted'), row, el('small', 'もとにしたカード' + (gone ? '（ほかに、削除されたカード ' + gone + '枚）' : ''), 'muted'), ul, dl, del);
+}
+async function redraw() { const [name] = location.hash.slice(1).split('/'); if (name === 'field' || name === 'space') await renderField('', name === 'space'); }
+async function judge(p, verdict) {
+  const r = await store.putIfUnchanged('proposals', {...p, verdict}, p.updated).catch(() => ({ok: false}));
+  if (r.ok) { await backup.markChanged(); status(verdict === '棄却' ? '棄却にしました（下の「棄却した提案も出す」で見られます）' : '「' + verdict + '」にしました'); } else status('ほかで変更されていたため、最新を表示します', true);
+  await redraw();
+}
+$('agsAll').onchange = redraw;
+let agsPlan = null;
+$('agsIn').oninput = () => { agsPlan = null; $('agsPlan').replaceChildren(); $('agsAdd').hidden = true; };
+$('agsCheck').onclick = async () => {
+  const box = $('agsPlan'); agsPlan = null; $('agsAdd').hidden = true;
+  try {
+    const cards = await store.getAll('cards'), by = mapOf(cards), r = parseProposals($('agsIn').value, cards), have = new Set((await store.getAll('proposals')).map(p => p.id));
+    const ul = el('ul', null, 'askplan');
+    for (const p of r.items) { const li = el('li'); li.append(el('b', p.text), el('small', (have.has(p.id) ? '取り込み済み · ' : '') + 'もとのカード：' + p.from.map(id => cardTitle(by.get(id), 24)).join('／') + (p.missing.length ? ' · 見つからないID：' + p.missing.join('、') : ''), 'muted')); ul.append(li); }
+    box.replaceChildren(...(r.question ? [el('p', '自分の問い：' + r.question)] : []), ul, ...r.bad.map(b => el('p', b, 'warn')));
+    agsPlan = r.items.filter(p => !have.has(p.id)); $('agsAdd').hidden = !agsPlan.length; $('agsAdd').textContent = agsPlan.length + '件を取り込む';
+  } catch (e) { box.replaceChildren(el('p', e.message, 'warn')); }
+};
+$('agsAdd').onclick = async () => {
+  if (!agsPlan?.length) return; const t = Date.now(), list = agsPlan; agsPlan = null; $('agsAdd').hidden = true;
+  try {
+    const n = await store.putMany('proposals', list.map(({missing, ...p}, i) => { const at = new Date(t + i).toISOString(); return {...p, created: at, updated: at, verdict: '未定'}; }));
+    await backup.markChanged(); $('agsIn').value = ''; $('agsPlan').replaceChildren(); status('提案を' + n + '件取り込みました'); await redraw(); $('fieldWrap').scrollIntoView({block: 'start', behavior: reduced.matches ? 'auto' : 'smooth'});
+  } catch { status('提案を保存できませんでした', true); }
+};
 $('fieldPick').onchange = () => fview.select($('fieldPick').value === '' ? null : +$('fieldPick').value);
 $('fieldLevel').onchange = async () => { await store.setMeta(TREE_LEVEL, $('fieldLevel').value); const [name, id] = location.hash.slice(1).split('/'); await renderField(id || '', name === 'space'); };
 $('fieldIn').onclick = () => fview.zoomBy(1.3); $('fieldOut').onclick = () => fview.zoomBy(1 / 1.3); $('fieldHome').onclick = () => fview.home();
@@ -1005,7 +1056,7 @@ $('file').onchange = async () => {
   let plan;
   try { plan = await backup.planImport(await f.text()); }
   catch (e) { alert('JSONを読み込めませんでした。AWSのバックアップ形式を確認してください。\n' + e.message); return; }
-  const names = {cards: 'カード', revisions: '版', works: '篇', flows: 'フロー'};
+  const names = {cards: 'カード', revisions: '版', works: '篇', flows: 'フロー', proposals: '提案'};
   let msg = plan.total + '件を読み込みます。';
   for (const [s, p] of Object.entries(plan.stores)) {
     if (!p.records.length && !p.removed) continue;

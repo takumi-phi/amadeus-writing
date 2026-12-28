@@ -11,7 +11,7 @@ import {now} from './schema.js';
 
 const API = 'https://api.github.com', FILE = 'amadeus-writing.json', CONFIG = 'sync', STATE = 'syncState';
 const EVERY = 60000;                       // 書いてから送るまでの間、失敗したときに試し直す間隔
-const COUNTED = ['cards', 'works', 'flows'];
+const COUNTED = ['cards', 'works', 'flows', 'proposals'];
 
 const V = 2;                               // STATE の版。v0.7.1 までは印の付け漏れがありえたため、古ければ一度だけ保存先と突き合わせる
 
@@ -66,7 +66,7 @@ async function checkPrivate() {
 const same = (a, b) => JSON.stringify({...a, updated: ''}) === JSON.stringify({...b, updated: ''});
 // 前回送ったあとに両方で書き換えていたら、負ける側を残す。IDは元の記録と版から決めるので、繰り返しても増えない
 async function keepLosers(plan, since) {
-  for (const s of COUNTED) for (const r of plan.stores[s].records) {
+  for (const s of COUNTED) for (const r of s === 'proposals' ? [] : plan.stores[s].records) {   // 提案は採否だけが変わるので、控えは残さず新しい方を採る
     const mine = await store.get(s, r.id);
     if (!mine || mine.updated === r.updated || same(mine, r)) continue;
     const [lose, win] = mine.updated < r.updated ? [mine, r] : [r, mine];

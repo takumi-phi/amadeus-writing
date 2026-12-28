@@ -79,6 +79,13 @@ li.reading{border-left:3px solid var(--ok-line,#3d5c55);padding-left:12px}
 .fieldsel h2{margin:0 0 4px;border:0;padding:0;font-size:16px;letter-spacing:0;color:var(--fg);overflow-wrap:anywhere}
 .fieldsel ul{list-style:none;margin:8px 0;padding:0}.fieldsel li{border-top:1px solid var(--line)}
 .fieldsel li button{width:100%;text-align:left;border:0;background:none;padding:8px 0;min-height:44px;overflow-wrap:anywhere}
+.lt-ask{color:var(--nixie,#ff9a4d);border:1px dashed currentColor;border-radius:4px;padding:0 5px}
+.verdicts{flex-wrap:wrap;gap:6px;margin:10px 0}.verdicts button{min-height:44px}.verdicts button[aria-pressed=true]{border-color:var(--nixie,#ff9a4d);color:var(--nixie,#ff9a4d)}
+.askmore{margin:8px 0}.askmore dt{font-size:12px;color:var(--muted);margin-top:8px}.askmore dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+#fieldWrap{scroll-margin-top:calc(130px + env(safe-area-inset-top))}
+#ags{margin-top:16px}#ags input,#ags textarea{width:100%}#agsPlan .warn{color:var(--accent-hi)}
+.askplan{list-style:none;padding:0}.askplan li{border-top:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}.askplan small{display:block}
+.check{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:14px;color:var(--muted)}
 #fieldWrap.full{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;background:var(--bg);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .full .fieldbox{flex:1;min-height:0;border:0;border-radius:0}.full #fieldCanvas{height:100%}
 .full .treebar{flex:none;margin:0;padding:8px 12px}.full .fieldsel{flex:none;max-height:36%;overflow:auto;margin:0 12px 8px}

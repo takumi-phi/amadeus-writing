@@ -1,16 +1,16 @@
 // FIELD の描画と操作（canvas）。場の計算は field.js。何も保存しない
-import {settle, near, project, streams, extent} from './field.js';
+import {settle, near, project, streams, extent, floatProposals, skyOf} from './field.js';
 import {cardTitle} from './schema.js';
 
 const HUES = [26, 168, 345, 262, 205, 48, 130, 310];
 // opts: {reduced: () => 動きを減らすか, onSelect(i|null)}
 export function fieldView(canvas, opts) {
   const g = canvas.getContext('2d'), v = {x: 0, y: 0, z: 0, yaw: .5, pitch: .3, zoom: 1, w: 0, h: 0};
-  let deep = false, move = null, kin = [];                              // deep: 3Dの並び
+  let deep = false, move = null, kin = [], mix = 0;                            // deep: 3Dの並び
   let f = null, sel = null, goal = null, raf = 0, spinUntil = 0, last = 0, pts = [], dpr = 1, flows = [];
   const active = () => canvas.offsetParent !== null && !document.hidden;
   const kick = () => { if (!raf && f && active()) { last = 0; raf = requestAnimationFrame(frame); } };
-  const whole = () => { if (deep) { const {R, H} = f.space, r = Math.hypot(R, H / 2); v.cam = r * 2.7; return {x: 0, y: R * .16, z: 0, r, zoom: Math.min(v.w * .47, v.h * .46) / r}; } const e = extent(f); v.cam = Math.max(900, e.r * 3); return {...e, zoom: Math.min(v.w * .43, v.h * .42) / e.r}; };
+  const whole = () => { if (deep) { const {R, H} = f.space, up = f.asks?.length ? -skyOf(f.space) + R * .06 : H / 2, down = H / 2 + R * .12, r = Math.hypot(R, (up + down) / 2); v.cam = r * 2.7; return {x: 0, y: (down - up) / 2 + R * .1, z: 0, r, zoom: Math.min(v.w * .47, v.h * .46) / r}; } const e = extent(f); v.cam = Math.max(900, e.r * 3); return {...e, zoom: Math.min(v.w * .43, v.h * .42) / e.r}; };
 
   function resize() { const r = canvas.getBoundingClientRect(); if (!r.width) return; dpr = Math.min(2, devicePixelRatio || 1); v.w = r.width; v.h = r.height; canvas.width = Math.round(v.w * dpr); canvas.height = Math.round(v.h * dpr); }
   function frame(t) {
@@ -18,11 +18,13 @@ export function fieldView(canvas, opts) {
     const dt = last ? Math.min(50, t - last) : 16; last = t; let more = false;
     if (move) {                                                          // 並びを変えるときは、札が動いて行き先へ着く
       move.t = opts.reduced() ? 1 : Math.min(1, move.t + dt / 1100); const k = move.t < .5 ? 4 * move.t ** 3 : 1 - (2 - 2 * move.t) ** 3 / 2;
-      f.nodes.forEach((n, i) => { for (const a of ['x', 'y', 'z']) n[a] = move.from[i][a] + (move.to[i][a] - move.from[i][a]) * k; });
+      move.from.forEach((_, i) => { const n = f.nodes[i]; for (const a of ['x', 'y', 'z']) n[a] = move.from[i][a] + (move.to[i][a] - move.from[i][a]) * k; });
+      mix = deep ? k : 1 - k;
       if (move.turn) { v.yaw += (move.turn.yaw - v.yaw) * k; v.pitch += (move.turn.pitch - v.pitch) * k; }
       if (move.t < 1) more = true; else move = null;
     }
     const stop = performance.now() + 9; if (!deep && !move) do { more = settle(f); } while (more && opts.reduced() ? true : more && f.steps < 100 && performance.now() < stop);
+    floatProposals(f, mix);
     if (t < spinUntil && sel === null && !opts.reduced()) { v.yaw += dt * (deep ? .0002 : .00012); more = true; }
     if (goal) {
       const all = goal.i === null && whole(), to = all || f.nodes[goal.i]; if (all) goal.zoom = all.zoom; const k = opts.reduced() ? 1 : 1 - Math.pow(.004, dt / 600); let far = 0;
@@ -35,13 +37,13 @@ export function fieldView(canvas, opts) {
   }
   function draw() {
     const css = getComputedStyle(document.documentElement), c = k => css.getPropertyValue(k).trim(), light = document.documentElement.dataset.tone === 'light';
-    const fg = c('--fg'), muted = c('--muted'), bg = c('--bg'), hi = c('--accent-hi'), L = light ? 36 : 64, tint = (i, a, l = L) => i < 0 ? (light ? `rgba(95,93,102,${a})` : `rgba(141,141,150,${a})`) : `hsla(${HUES[i % HUES.length]},${light ? 62 : 78}%,${l}%,${a})`;
+    const gold = c('--nixie') || '#ff9a4d', fg = c('--fg'), muted = c('--muted'), bg = c('--bg'), hi = c('--accent-hi'), L = light ? 36 : 64, tint = (i, a, l = L) => i < 0 ? (light ? `rgba(95,93,102,${a})` : `rgba(141,141,150,${a})`) : `hsla(${HUES[i % HUES.length]},${light ? 62 : 78}%,${l}%,${a})`;
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, v.w, v.h);
     pts = f.nodes.map(n => project(n, v));
     const mine = sel === null ? null : new Set([sel, ...near(f, sel).map(x => x.i), ...kin]);
     const flat = !deep && !move;
     const depth = p => Math.max(.28, Math.min(1, .72 + p.z / ((deep ? f.space.R : f.radius) * 2.6)));
-    const dates = deep ? floor(bg, muted, light, tint, mine) : [];
+    const dates = deep ? floor(bg, muted, light, tint, mine, gold) : [];
     if (flat) f.fields.forEach((o, i) => {                                         // 場の広がり
       const p = project(o, v), r = o.r * 1.15 * p.s, a = (light ? .13 : .17) * (mine && f.nodes[sel].field !== i ? .35 : 1), q = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
       q.addColorStop(0, tint(i, a)); q.addColorStop(.45, tint(i, a * .4)); q.addColorStop(1, tint(i, 0)); g.fillStyle = q; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
@@ -61,21 +63,32 @@ export function fieldView(canvas, opts) {
       }
       g.beginPath(); g.moveTo(a.x, a.y); g.quadraticCurveTo(mx + (o.x - mx) * .14 - (b.y - a.y) * .16, my + (o.y - my) * .14 + bow, b.x, b.y); g.stroke();
     }
+    for (const e of f.asks || []) {                                      // 提案ともとの札。太い破線の橙で、候補（細い破線）と見分ける
+      const n = f.nodes[e.b], a = pts[e.a], b = pts[e.b], on = !mine || e.a === sel || e.b === sel, held = n.card.verdict === '保留', A = f.nodes[e.a], h = (n.y - A.y) * .5;
+      g.globalAlpha = on ? held ? .45 : .95 : .12; g.strokeStyle = gold; g.lineWidth = held ? 1.2 : mine && on ? 2.4 : 1.8; g.setLineDash([9, 6]); g.beginPath(); g.moveTo(b.x, b.y);
+      if (mix > .5) { const p = project({x: n.x, y: n.y - h, z: n.z}, v), q = project({x: A.x, y: A.y + h, z: A.z}, v); g.bezierCurveTo(p.x, p.y, q.x, q.y, a.x, a.y); } else g.quadraticCurveTo((a.x + b.x) / 2 + (b.y - a.y) * .12, (a.y + b.y) / 2 - (b.x - a.x) * .12, a.x, a.y);
+      g.stroke();
+    }
     if (deep && sel !== null) { g.strokeStyle = muted; g.lineWidth = 1.2; g.globalAlpha = .9; g.setLineDash([1, 5]); g.lineCap = 'round'; for (const i of kin) { g.beginPath(); g.moveTo(pts[sel].x, pts[sel].y); g.lineTo(pts[i].x, pts[i].y); g.stroke(); } g.lineCap = 'butt'; }
     g.setLineDash([]);
     const order = pts.map((_, i) => i).sort((a, b) => pts[a].z - pts[b].z);
-    const size = i => Math.max(2.4, (f.nodes[i].core ? 7.5 : 4 + Math.min(3, f.nodes[i].degree * .5)) * Math.sqrt(pts[i].s));
+    const askSize = i => Math.max(5, 8 * Math.sqrt(pts[i].s)), size = i => f.nodes[i].ask ? askSize(i) : Math.max(2.4, (f.nodes[i].core ? 7.5 : 4 + Math.min(3, f.nodes[i].degree * .5)) * Math.sqrt(pts[i].s));
     for (const i of order) {
+      if (f.nodes[i].ask) {                                              // 提案：中が空の、破線の丸。引き受けたら中に点を入れる
+        const p = pts[i], vd = f.nodes[i].card.verdict, r = askSize(i); g.globalAlpha = mine && !mine.has(i) ? .2 : vd === '保留' || vd === '棄却' ? .5 : 1; g.fillStyle = bg; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
+        g.strokeStyle = gold; g.lineWidth = 1.8; g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]); if (vd === '引き受ける') { g.fillStyle = gold; g.beginPath(); g.arc(p.x, p.y, r * .45, 0, 7); g.fill(); }
+        if (i === sel) { g.strokeStyle = hi; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, r + 4, 0, 7); g.stroke(); } continue;
+      }
       const p = pts[i], n = f.nodes[i], r = size(i); g.globalAlpha = mine && !mine.has(i) ? .2 : depth(p); g.fillStyle = tint(n.field, 1, n.core && !light ? 76 : L);
       if (deep && pts.length < 500) { const q = g.createRadialGradient(p.x - r * .35, p.y - r * .4, r * .1, p.x, p.y, r); q.addColorStop(0, tint(n.field, 1, light ? 66 : 90)); q.addColorStop(.45, tint(n.field, 1)); q.addColorStop(1, tint(n.field, 1, light ? 24 : 30)); g.fillStyle = q; }
       g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
       if (n.core || i === sel) { g.strokeStyle = i === sel ? hi : tint(n.field, .8); g.lineWidth = i === sel ? 2 : 1; g.beginPath(); g.arc(p.x, p.y, r + 4, 0, 7); g.stroke(); }
     }
     // 題は、選んだ札・つながる札・中心・手前の順に、重ならないものだけ出す
-    const rank = i => (i === sel ? 4000 : mine?.has(i) ? 3000 : f.nodes[i].core ? 2000 : 0) + pts[i].z, boxes = [...dates, [v.w - 270, v.h - 58, v.w, v.h]], dots = pts.length < 400 ? pts.map((p, i) => mine && !mine.has(i) ? {x: -99, y: -99} : p) : []; g.textBaseline = 'middle'; g.lineJoin = 'round'; let shown = 0;
+    const rank = i => (i === sel ? 4000 : mine?.has(i) ? 3000 : f.nodes[i].ask ? 2500 : f.nodes[i].core ? 2000 : 0) + pts[i].z, boxes = [...dates, [v.w - 270, v.h - 58, v.w, v.h]], dots = pts.length < 400 ? pts.map((p, i) => mine && !mine.has(i) ? {x: -99, y: -99} : p) : []; g.textBaseline = 'middle'; g.lineJoin = 'round'; let shown = 0;
     for (const i of (mine ? [...mine] : order.slice()).sort((a, b) => rank(b) - rank(a))) {
       if (shown >= (v.w < 520 ? 14 : 30)) break;
-      const p = pts[i], big = f.nodes[i].core || i === sel; if (p.x < 0 || p.x > v.w || p.y < 0 || p.y > v.h) continue;
+      const p = pts[i], big = f.nodes[i].core || f.nodes[i].ask || i === sel; if (p.x < 0 || p.x > v.w || p.y < 0 || p.y > v.h) continue;
       g.font = `${big ? '600 13px' : '12px'} system-ui,-apple-system,"Hiragino Sans",sans-serif`;
       const r = size(i) + 7; let put = null;
       for (const len of big ? [18, 11, 7] : [13, 8]) {                   // 右・左・下・上の順に、点にも題にも重ならない所を探す。なければ短くする
@@ -85,20 +98,24 @@ export function fieldView(canvas, opts) {
         if (put) break;
       }
       if (!put) continue;
-      boxes.push(put.box); shown++; g.globalAlpha = mine || big ? 1 : Math.max(.6, depth(p)); g.strokeStyle = bg; g.lineWidth = 4; g.strokeText(put.t, put.x, put.y); g.fillStyle = big || mine ? fg : muted; g.fillText(put.t, put.x, put.y);
+      boxes.push(put.box); shown++; g.globalAlpha = mine || big ? 1 : Math.max(.6, depth(p)); g.strokeStyle = bg; g.lineWidth = 4; g.strokeText(put.t, put.x, put.y); g.fillStyle = f.nodes[i].ask ? gold : big || mine ? fg : muted; g.fillText(put.t, put.x, put.y);
     }
     g.globalAlpha = 1; canvas.dataset.labels = shown;
   }
 
   // 3Dの床と高さの目盛り。高さごとの輪に日付を添え、札から床へ影を落とす。返り値は日付の文字の場所
-  function floor(bg, muted, light, tint, mine) {
+  function floor(bg, muted, light, tint, mine, gold) {
     const {R, H, levels} = f.space, ring = (y, r) => { g.beginPath(); for (let i = 0; i <= 60; i++) { const a = i / 60 * Math.PI * 2, p = project({x: Math.cos(a) * r, y, z: Math.sin(a) * r}, v); i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y); } }, base = H / 2 + R * .12, boxes = [];
     g.lineWidth = 1; g.strokeStyle = muted;
     ring(base, R); g.fillStyle = muted; g.globalAlpha = .05; g.fill(); g.globalAlpha = .4; g.stroke();
     g.globalAlpha = .16; for (const r of [.33, .66]) { ring(base, R * r); g.stroke(); }
     for (let i = 0; i < 6; i++) { const a = i * Math.PI / 6, p = project({x: Math.cos(a) * R, y: base, z: Math.sin(a) * R}, v), q = project({x: -Math.cos(a) * R, y: base, z: -Math.sin(a) * R}, v); g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke(); }
-    f.nodes.forEach((n, i) => { const on = !mine || mine.has(i), p = pts[i], q = project({x: n.x, y: base, z: n.z}, v); g.strokeStyle = g.fillStyle = tint(n.field, 1); g.globalAlpha = on ? mine ? .5 : f.nodes.length > 250 ? .06 : .2 : .05; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke(); g.globalAlpha = on ? .4 : .1; g.beginPath(); g.ellipse(q.x, q.y, 4 * q.s ** .5, Math.max(.6, 4 * q.s ** .5 * Math.abs(Math.sin(v.pitch))), 0, 0, 7); g.fill(); });
+    f.nodes.forEach((n, i) => { if (n.ask) return; const on = !mine || mine.has(i), p = pts[i], q = project({x: n.x, y: base, z: n.z}, v); g.strokeStyle = g.fillStyle = tint(n.field, 1); g.globalAlpha = on ? mine ? .5 : f.nodes.length > 250 ? .06 : .2 : .05; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke(); g.globalAlpha = on ? .4 : .1; g.beginPath(); g.ellipse(q.x, q.y, 4 * q.s ** .5, Math.max(.6, 4 * q.s ** .5 * Math.abs(Math.sin(v.pitch))), 0, 0, 7); g.fill(); });
     g.font = '11px system-ui,-apple-system,sans-serif'; g.textBaseline = 'middle'; g.fillStyle = g.strokeStyle = muted; let day = '';
+    if (f.asks?.length) {
+      const y = skyOf(f.space), p = project({x: -Math.cos(v.yaw) * R, y, z: Math.sin(v.yaw) * R}, v), w = g.measureText('提案').width, x = Math.max(6, p.x - w - 6);
+      ring(y, R); g.strokeStyle = g.fillStyle = gold; g.globalAlpha = .45; g.setLineDash([3, 6]); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; g.fillText('提案', x, p.y); boxes.push([x - 2, p.y - 8, x + w + 2, p.y + 8]); g.fillStyle = g.strokeStyle = muted;
+    }
     for (const l of levels) {
       ring(l.y, R); g.globalAlpha = .2; g.stroke();
       const d = new Date(l.at), t = d.getFullYear() + '.' + (d.getMonth() + 1) + '.' + d.getDate(), w = g.measureText(t).width, p = project({x: -Math.cos(v.yaw) * R, y: l.y, z: Math.sin(v.yaw) * R}, v), x = Math.max(6, p.x - w - 6), b = [x - 2, p.y - 8, x + w + 2, p.y + 8];
@@ -142,16 +159,18 @@ export function fieldView(canvas, opts) {
   function select(i) { sel = i; kin = deep && i !== null ? f.space.kin(i).map(x => x.i) : []; hold(); goal = {i, zoom: i === null ? whole().zoom : Math.max(v.zoom, whole().zoom * 1.5, deep ? 0 : 1.8)}; opts.onSelect(i); kick(); }
   return {
     set(field, i = null, space = false) {
-      f = field; move = null; deep = false; v.yaw = space ? .7 : .5; v.pitch = space ? -.38 : .3; flows = f.fields.slice(0, 16).map((o, k) => streams(o, k, f.fields.length > 6 ? 16 : 26)); resize(); sel = null;
+      f = field; move = null; deep = false; mix = 0; v.yaw = space ? .7 : .5; v.pitch = space ? -.38 : .3; floatProposals(f, 0); flows = f.fields.slice(0, 16).map((o, k) => streams(o, k, f.fields.length > 6 ? 16 : 26)); resize(); sel = null;
       const e = whole(); Object.assign(v, {x: e.x, y: e.y, z: e.z, zoom: v.w ? e.zoom : 1});
       if (i !== null) select(i); else { opts.onSelect(null); goal = {i: null, zoom: v.zoom}; spinUntil = performance.now() + 20000; } kick();
       if (space) this.space(true);
     },
+    // 提案を足し引きしたあとに呼ぶ。向きと大きさは保つ
+    recast(i = null) { pts = f.nodes.map(n => project(n, v)); floatProposals(f, mix); const z = v.zoom; select(i); if (i !== null) goal.zoom = z; },
     // 3Dの並びと場の並びを行き来する。選んだ札はそのまま。f.space は先に buildSpace で作っておく
     space(on) {
       if (on === deep) return kick();
-      if (!f.home) { while (settle(f)); f.home = f.nodes.map(({x, y, z}) => ({x, y, z})); }
-      deep = on; move = {t: 0, from: f.nodes.map(({x, y, z}) => ({x, y, z})), to: on ? f.space.at : f.home};
+      if (!f.home) { while (settle(f)); f.home = f.nodes.slice(0, f.count).map(({x, y, z}) => ({x, y, z})); }
+      deep = on; move = {t: 0, from: f.nodes.slice(0, f.count).map(({x, y, z}) => ({x, y, z})), to: on ? f.space.at : f.home};
       v.zoom = Math.min(v.zoom, whole().zoom * 1.5); select(sel); move.turn = {yaw: on ? .7 : .5, pitch: on ? -.38 : .3}; if (sel !== null) goal.zoom = whole().zoom * 1.5; else spinUntil = performance.now() + 21000; kick();
     },
     select, zoomBy, home() { v.yaw = deep ? .7 : .5; v.pitch = deep ? -.38 : .3; select(null); }, wake: kick,
