@@ -5,6 +5,7 @@ import {buildTree, walk, treeMarkdown, kindLabel, pairKey} from './tree.js';
 import {flat, locate, pathTo, nodeText, chipsFor, relatedCards, setWalked, removeNode, layout, flowMarkdown, newNode} from './flow.js';
 import * as sync from './sync.js';
 import * as shelf from './shelf.js';
+import {askUrl, askState} from './ask.js';
 import {buildField, buildSpace, near, fieldName} from './field.js';
 import {fieldView} from './fieldview.js';
 import {SPLASH, BRANCH} from './config.js';
@@ -166,7 +167,7 @@ async function route() {
     case 'flow': if (flowEd.rec?.id === arg) { show('flow'); break; } if (await flowEd.open(arg)) { show('flow'); renderFlow(); flowHome(); } else location.hash = '#flows'; break;
     case 'tree': await renderTree(arg || ''); show('tree'); $('treeBox').querySelector('.here')?.scrollIntoView({block: 'center'}); break;
     case 'field': case 'space': show('field'); await renderField(arg || '', name === 'space'); break;
-    case 'discover': await renderDiscover(); show('discover'); break;
+    case 'discover': await renderDiscover(); await askReady(); show('discover'); break;
     case 'export': await renderExport(); show('export'); break;
     case 'settings': await renderSettings(); show('settings'); break;
     default: await renderWrite(); show('write');
@@ -643,7 +644,20 @@ $('deleteWork').onclick = async () => {
   workEd.close(); location.hash = '#build';
 };
 
-// ---- DISCOVER：端末内の集計だけ（AIの役割は未決） ---------------------------
+// ---- DISCOVER：提案を頼む（ask.js）と、端末内の集計 ---------------------------
+// リンクは押したその場で開かせる（待ってから開くと、iPad が止めることがある）。だから画面を開いたときに先に届けておく
+let asking = {};
+async function renderAsk() {
+  const s = await sync.info(), a = $('askGo'), repo = s.on ? s.repo : '';
+  asking = askState(s, (await store.getAll('cards')).length);
+  a.hidden = !!asking.setup; $('askSetup').hidden = !asking.setup;
+  a.href = repo ? askUrl(repo, $('askQ').value) : '#discover';
+  a.setAttribute('aria-disabled', String(!asking.go));
+  $('askInfo').textContent = asking.msg; $('askInfo').className = asking.bad ? 'bad' : 'muted small';
+}
+async function askReady() { await flushAll(); if (sync.config()?.auto) sync.run(); await renderAsk(); }
+$('askQ').oninput = () => { grow($('askQ')); const c = sync.config(); if (c) $('askGo').href = askUrl(c.repo, $('askQ').value); };
+$('askGo').onclick = async e => { if (asking.go) return; e.preventDefault(); if (asking.send) { await sync.run(); await renderAsk(); if (asking.go) $('askInfo').textContent = 'カードが届いた。もう一度押すと Claude が開く。'; } };
 async function renderDiscover() {
   const cards = await store.getAll('cards'), works = await store.getAll('works');
   const used = new Set(works.flatMap(w => w.sections.flatMap(s => s.cards)));
@@ -1150,6 +1164,6 @@ startOffline();
 await Promise.all([splash(), route()]);
 if (!location.hash || location.hash === '#') $('cardNew').focus({preventScroll: true});
 // 最初の画面を出してから送り始める。ほかの端末の分を取り込んだら、開いている画面に反映する（入力中のものは替えない）
-await sync.start({notify: () => { renderSync(); }, pulled: () => onOtherTab({store: location.hash.startsWith('#work/') ? 'works' : location.hash.startsWith('#flow/') ? 'flows' : 'cards'})});
+await sync.start({notify: () => { renderSync(); if (location.hash === '#discover') renderAsk(); }, pulled: () => onOtherTab({store: location.hash.startsWith('#work/') ? 'works' : location.hash.startsWith('#flow/') ? 'flows' : 'cards'})});
 renderShelfLink();   // SETTINGS で開いたときは、接続を読み込む前に描いているので描き直す
 await shelf.start(() => { loadBooks(); if (location.hash === '#settings') renderShelfLink(); });
