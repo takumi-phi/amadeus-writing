@@ -24,19 +24,19 @@
 ブラウザ内（IndexedDB `amadeus-writing`）。原稿を外部へ送るのは、SETTINGS で GitHub の非公開リポジトリにつないだときの自動保存だけ（CSP の通信先は `api.github.com` のみ）。DISCOVER の「提案を頼む」は claude.ai を開くリンクで、AWS からカードは送らない。Claude は、本人が送信を押したあとに、許可された保存先のリポジトリを読む。画面に書いた問いはリンクに入る。
 
 - オフライン：`sw.js` がアプリ本体を端末に置く。ファイルを直したら `npm run sw` で一覧を更新する
-- 自動保存（`js/sync.js`）：変更は端末に保存し、開いたとき・オンラインに戻ったとき・書いてから約1分後に `amadeus-writing.json` を送る。中身は JSON バックアップと同じ形で、「JSONから復元」でも読める。保存先が進んでいれば統合してから送る。両方で書き換えていたら新しい方を採り、もう一方はカードなら版の履歴、篇・フロー・近傍の書き込みなら控えに残す。書く直前に毎回、保存先が非公開かを確かめ、公開・確認できないときは書かない。保存先に読めない記録が1件でもあれば、取り込みも上書きもせずに止まる
+- 自動保存（`js/sync.js`）：変更は端末に保存し、開いたとき・オンラインに戻ったとき・書いてから約1分後に `amadeus-writing.json` を送る。中身は JSON バックアップと同じ形で、「JSONから復元」でも読める。保存先が進んでいれば統合してから送る。両方で書き換えていたら新しい方を採り、もう一方はカードなら版の履歴（関係・フォルダ・出典も含むカード全体）、篇・フロー・近傍の書き込みなら控えに残す。書く直前に毎回、保存先が非公開かを確かめ、公開・確認できないときは書かない。保存先に読めない記録が1件でもあれば、取り込みも上書きもせずに止まる
 - 蔵書とつなぐ（`js/shelf.js`）：Amadeus Library の保存先にある `library.json` を読み、書名・著者・出版社を出典の候補に出す。読むだけで書かない。自動保存と同じ鍵を使うので、鍵の対象に蔵書のリポジトリを足す。控えは端末にだけ置き、電波がなくても選べる。Library の側からは `amadeus-writing.json` のカードを書名で照合して表示する
 
 編集画面の保存は Amadeus の紅莉栖班レビュー A-R01・A-R02・A-R04 の修正と同じ規則（版の照合、競合時は保存せず退避、書けない入力が残る間は移動を止める）。
 
-JSON形式（schema 7）：`{app: 'amadeus-writing', schema: 7, exported, data: {cards, revisions, works, flows, proposals, asides}, deleted: {ストア名: [{id, deleted}]}}`
+JSON形式（schema 8）：`{app: 'amadeus-writing', schema: 8, exported, data: {cards, revisions, works, flows, proposals, asides}, deleted: {ストア名: [{id, deleted}]}}`
 
 - `proposals`：`{id, created, updated, question, text, from[カードのID], detail{basis, guess, needs, done, premises, dropped}, verdict（'未定' | '引き受ける' | '保留' | '棄却'）}`。AIの提案なので、カードとは別に置く
 - `asides`：近傍の書き込み `{id, created, updated, cardId, type（補足・疑問・定義・論拠・反証・文献・着想）, text}`。カードとは別に置き、カードを消すと一緒に消える。別の端末で消したカードへの書き込みは、画面には出ないが記録に残る
 - `cards`：`{id, created, updated, text, kind（'thought' 思索 | 'quote' 引用）, source{author, title, publisher, locator}, conceived, folders[], links[{type, to, at}], origin{workId, quote}|null}`
 - schema 1（v0.1）・schema 2（v0.2.0）・schema 3（v0.2.1）・schema 4（v0.4.0 まで）のバックアップも読める（schema 1 のカードは思索、schema 2 の出典は出版社が空として扱う）
 - カードの kind は thought（思索）・quote（引用）・reading（点検読書）。点検読書は note に種類（要約・構成・主張・概念・疑問・関連）を持ち、出典 source に本を持つ
-- `revisions`：書き換える前の本文 `{id, cardId, created（旧版の更新日時）, updated（書き換えた日時）, text}`
+- `revisions`：書き換える前の本文 `{id, cardId, created（旧版の更新日時）, updated（書き換えた日時）, text, card（二台で別々に直して採らなかった側のカード全体。編集で残した版にはない）}`
 - `works`：`{id, created, updated, title, sections[{id, cards[]}], draft, draftAt, draftFrom[]}`
 
 ## 保存試験（storage-test/）

@@ -497,11 +497,29 @@ async function renderCardSide() {
   await aside.show($('cardAside'), c.id);
   await renderRevs();
 }
+// 別の端末との控え k にあって、いまのカード c にないもの。関係は一つずつ戻せる
+function lostParts(k, c, byId, box) {
+  const ul = el('ul', null, 'list lost'), add = (t, v) => ul.append(el('li', t + '：' + (v || 'なし'))), src = x => hasSource(x) ? sourceText(x.source) : '';
+  for (const l of k.links) if (!c.links.some(x => x.type === l.type && x.to === l.to)) {
+    const li = el('li'), b = el('button', 'この関係を戻す', 'small-btn'); li.append(ltag(l.type), byId.has(l.to) ? cardLink(byId.get(l.to)) : '（削除されたカード）');
+    b.onclick = () => { const r = cardEd.rec; if (r?.id !== c.id || r.links.some(x => x.type === l.type && x.to === l.to)) return; r.links.push({...l}); cardEd.change(true); renderCardSide(); };
+    if (byId.has(l.to)) li.append(b); ul.append(li);
+  }
+  if (k.folders.join() !== c.folders.join()) add('フォルダ', k.folders.join(' '));
+  if (k.conceived !== c.conceived) add('着想日時', k.conceived);
+  if (k.kind !== c.kind || k.note !== c.note) add('種類', kindLabel(k) || '思索');
+  if (src(k) !== src(c)) add('出典', src(k));
+  if (ul.children.length) box.append(el('p', 'いまのカードと違うところ', 'muted small'), ul);
+}
 async function renderRevs() {
   const c = cardEd.rec; if (!c) return;
   const revs = (await store.getAll('revisions')).filter(r => r.cardId === c.id).sort((a, b) => b.created.localeCompare(a.created));
-  const box = $('revList'); box.replaceChildren();
-  for (const r of revs) { const d = el('details', null, 'rev'); d.append(el('summary', when(r.created) + ' の本文（' + when(r.updated) + ' に書き換え）'), el('pre', r.text)); box.append(d); }
+  const box = $('revList'), byId = mapOf(await allCards()); box.replaceChildren();
+  for (const r of revs) { const d = el('details', null, 'rev');
+    d.append(el('summary', r.card ? when(r.created) + ' の別の端末との控え' : when(r.created) + ' の本文（' + when(r.updated) + ' に書き換え）'), el('pre', r.text));
+    if (r.card) lostParts(r.card, c, byId, d);
+    box.append(d);
+  }
   $('revEmpty').hidden = revs.length > 0;
 }
 for (const t of NOTE_TYPES) $('cardNote').append(new Option('点検読書・' + t, t));

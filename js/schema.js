@@ -5,7 +5,7 @@ import {isDate} from './merge.js';
 import {VERDICTS, DETAILS} from './ags.js';
 
 export const APP = 'amadeus-writing';
-export const SCHEMA = 7;            // JSONバックアップの形式版。形を変えたら上げ、migrate() に変換を足す（2：引用カード kind・source、3：出典に出版社 publisher、4：点検読書カード note、5：フロー flows、6：AGSの提案 proposals、7：近傍の書き込み asides）
+export const SCHEMA = 8;            // JSONバックアップの形式版。形を変えたら上げ、migrate() に変換を足す（2：引用カード kind・source、3：出典に出版社 publisher、4：点検読書カード note、5：フロー flows、6：AGSの提案 proposals、7：近傍の書き込み asides、8：版にカード全体 card）
 export const DB_NAME = 'amadeus-writing';
 export const DB_VERSION = 4;        // IndexedDBの版。ストアを増やしたら上げる（2：flows、3：proposals、4：asides）
 export const STORES = ['cards', 'revisions', 'works', 'flows', 'proposals', 'asides']; // バックアップ・統合の対象
@@ -52,11 +52,13 @@ function normalizeCard(x) {
   return c;
 }
 
-// 版：編集で置き換わる前の本文。cardId のカードの、その時点（created＝旧版の最終更新）の本文を残す
+// 版：編集で置き換わる前の本文。cardId のカードの、その時点（created＝旧版の最終更新）の本文を残す。
+// card は、二台で別々に直して採らなかった側のカード全体（関係・フォルダ・出典なども戻せるように）。編集で残す版にはない
 function normalizeRevision(x) {
   const r = base(x);
   r.cardId = str(x.cardId);
   r.text = str(x.text);
+  if (x.card && typeof x.card === 'object') r.card = normalizeCard(x.card);
   return r;
 }
 
@@ -149,6 +151,7 @@ export function migrate(data) {
   if (data.schema === 4) data = {...data, schema: 5};          // 4 → 5：フローがないだけ
   if (data.schema === 5) data = {...data, schema: 6};          // 5 → 6：提案がないだけ
   if (data.schema === 6) data = {...data, schema: 7};          // 6 → 7：近傍がないだけ
+  if (data.schema === 7) data = {...data, schema: 8};          // 7 → 8：版に card がないだけ
   if (data.schema === SCHEMA) return data;
   throw Error('対応していない形式版です（schema ' + data.schema + '）');
 }

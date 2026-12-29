@@ -93,6 +93,16 @@ const TOKEN = 'github_pat_TEST';
   await nudge(h); await until(async () => data().cards.find(c => c.id === id).text === 'iPad の改稿'); await nudge(q); await until(async () => data().cards.find(c => c.id === id).text === 'iPhone の改稿'); await nudge(h);
   ok(await until(async () => (await all(h, 'cards')).find(c => c.id === id).text === 'iPhone の改稿') && data().revisions.some(r => r.cardId === id && r.text === 'iPad の改稿'), '両方で書き換えたら新しい方を採り、もう一方は版の履歴に残す');
   await badge(h, '送信済み');
+  // 本文が同じでも、採らなかった側の関係・フォルダを控えに残し、画面から関係を戻せる
+  const other = (await all(h, 'cards')).find(c => c.id !== id && c.text !== 'iPhone で書いた').id;
+  const change = (P, a) => P.evaluate(async ([id, a]) => { const s = await import('./js/store.js'), c = await s.get('cards', id); await s.putIfUnchanged('cards', {...c, ...a}, c.updated); }, [id, a]);
+  gh.down = true; await change(h, {links: [{type: '反論', to: other, at: new Date().toISOString()}], folders: ['消える側']}); await h.waitForTimeout(20); await change(q, {folders: ['残る側']}); gh.down = false;
+  await nudge(h); await until(async () => data().cards.find(c => c.id === id).links.length === 1); await nudge(q); await until(async () => data().cards.find(c => c.id === id).folders[0] === '残る側'); await nudge(h);
+  const held = () => data().revisions.find(r => r.cardId === id && r.card?.folders[0] === '消える側');
+  ok(await until(async () => (await all(h, 'cards')).find(c => c.id === id).folders[0] === '残る側') && held()?.card.links[0]?.to === other, '関係だけの違いでも、採らなかった側のカード全体を版の履歴に残す');
+  await h.goto(url + '#card/' + id); await h.waitForSelector('#revList .lost', {state: 'attached'}); await h.evaluate(() => { for (const d of document.querySelectorAll('#revList details, details:has(#revList)')) d.open = true; });
+  ok((await h.textContent('#revList .lost')).includes('フォルダ：消える側'), '控えと、いまのカードとの違いを画面に出す');
+  await h.click('#revList .lost button'); ok(await until(async () => (await all(h, 'cards')).find(c => c.id === id).links[0]?.to === other) && await until(async () => !(await h.locator('#revList .lost button').count())), '「この関係を戻す」で戻る'); await h.goto(url + '#menu'); await nudge(h); await until(async () => data().cards.find(c => c.id === id).links.length === 1); await nudge(q); await until(async () => (await all(q, 'cards')).find(c => c.id === id).links.length === 1);
   // 近傍：片方で本文を直し、もう片方で書き込んでも両方残る。同じ書き込みを両方で直したら、負けた側を控えに残す
   const wr = (P, a) => P.evaluate(async a => { await (await import('./js/store.js')).putMany('asides', [{type: '疑問', cardId: a.card, id: a.id, text: a.text, created: '2026-12-01T00:00:00.000Z', updated: new Date().toISOString()}]); }, a), asides = () => data().asides || [];
   gh.down = true; await wr(h, {card: id, id: 'n1', text: '職場で書いた疑問'}); await edit(q, '家で直した本文'); gh.down = false; await nudge(h); await until(async () => asides().length === 1); await nudge(q);
