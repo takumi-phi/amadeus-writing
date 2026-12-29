@@ -6,7 +6,7 @@ const {launch, serve, noSplash, ok, finish} = require('./helpers.js');
   const cur = () => p.evaluate(() => [...document.querySelectorAll('.tabs [aria-current=page]')].map(a => a.textContent).join());
   const at = async s => { await p.waitForSelector(`[data-screen=${s}]:not([hidden])`); };
   await p.goto(url + '#menu'); await at('menu'); ok(await cur() === '', 'MENU ではどれにも印を付けない');
-  for (const [name, s] of [['READ', 'read'], ['ARCHIVE', 'archive'], ['BUILD', 'build'], ['TREE', 'tree'], ['FLOW', 'flows'], ['WRITE', 'write']]) { await p.click(`.tabs a:text-is("${name}")`); await at(s); ok(await cur() === name && await p.evaluate(() => document.querySelectorAll('.screen:not([hidden])').length) === 1, name + ' を押すと移り、印が付く'); }
+  for (const [name, s] of [['READ', 'read'], ['ARCHIVE', 'archive'], ['BUILD', 'build'], ['TREE', 'tree'], ['FLOW', 'flows'], ['提案', 'discover'], ['WRITE', 'write']]) { await p.click(`.tabs a:text-is("${name}")`); await at(s); ok(await cur() === name && await p.evaluate(() => document.querySelectorAll('.screen:not([hidden])').length) === 1, name + ' を押すと移り、印が付く'); }
   await p.click('.tabs a:text-is("WRITE")'); await at('write'); await p.fill('#cardNew', '架空のカード'); await p.click('#cardAdd'); await p.waitForSelector('#recentList li a'); await p.click('#recentList li a'); await at('card'); ok(await cur() === 'ARCHIVE', '1枚のカード：親の ARCHIVE に印');
   await p.fill('#cardText', '架空のカードを直した'); await p.click('.tabs a:text-is("TREE")'); await at('tree');
   ok(await p.evaluate(async () => (await (await import('./js/store.js')).getAll('cards'))[0].text) === '架空のカードを直した', '書きかけのカードは、メニューで移っても保存される');
