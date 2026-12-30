@@ -1,6 +1,7 @@
 // FIELD の描画と操作（canvas）。場の計算は field.js。何も保存しない
 import {settle, near, project, streams, extent, floatProposals, skyOf, glow} from './field.js';
 import {cardTitle} from './schema.js';
+import {ringWidth} from './strength.js';
 
 const HUES = [26, 168, 345, 262, 205, 48, 130, 310];
 const BUDS = 40;                                                         // 近傍の点を並べる上限（一覧には全部出る）
@@ -76,6 +77,7 @@ export function fieldView(canvas, opts) {
     g.setLineDash([]);
     const order = pts.map((_, i) => i).sort((a, b) => pts[a].z - pts[b].z);
     const askSize = i => Math.max(5, 8 * Math.sqrt(pts[i].s)), size = i => f.nodes[i].ask ? askSize(i) : Math.max(2.4, (f.nodes[i].core ? 7.5 : 4 + Math.min(3, f.nodes[i].degree * .5)) * Math.sqrt(pts[i].s));
+    canvas.dataset.rings = f.nodes.map(n => ringWidth(n.strength)).filter(Boolean).sort().join();
     buds = []; canvas.dataset.lit = f.nodes.filter(n => n.asides?.length).length;
     for (const i of order) {                                             // 光の輪は札より先に敷く。広いほど近傍の書き込みが多い
       const k = glow(f.nodes[i].asides?.length); if (!k) continue; const p = pts[i], r = size(i) + (5 + 21 * k) * Math.sqrt(p.s); if (p.x < -r || p.x > v.w + r || p.y < -r || p.y > v.h + r) continue;
@@ -90,11 +92,15 @@ export function fieldView(canvas, opts) {
       const p = pts[i], n = f.nodes[i], r = size(i); g.globalAlpha = mine && !mine.has(i) ? .2 : depth(p); g.fillStyle = tint(n.field, 1, n.core && !light ? 76 : L);
       if (deep && pts.length < 500) { const q = g.createRadialGradient(p.x - r * .35, p.y - r * .4, r * .1, p.x, p.y, r); q.addColorStop(0, tint(n.field, 1, light ? 66 : 90)); q.addColorStop(.45, tint(n.field, 1)); q.addColorStop(1, tint(n.field, 1, light ? 24 : 30)); g.fillStyle = q; }
       g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
-      if (n.core || i === sel) { g.strokeStyle = i === sel ? hi : tint(n.field, .8); g.lineWidth = i === sel ? 2 : 1; g.beginPath(); g.arc(p.x, p.y, r + 4, 0, 7); g.stroke(); }
+      // 輪の太さは、独立した根拠の道筋の数。中心でも根拠が未記録なら点線、棄却した結論は薄い細線。赤い点は未応答の反論
+      const s = n.strength, w = ringWidth(s) * Math.min(1.4, Math.sqrt(p.s)), out = r + 3 + w;
+      if (w || n.core) { g.strokeStyle = tint(n.field, s?.fallen ? .4 : .85); g.lineWidth = w || 1; g.setLineDash(w ? [] : [2, 4]); g.beginPath(); g.arc(p.x, p.y, w ? r + 3 + w / 2 : r + 4, 0, 7); g.stroke(); g.setLineDash([]); }
+      if (i === sel) { g.strokeStyle = hi; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, Math.max(r + 4, out + 3), 0, 7); g.stroke(); }
+      if (s?.against.some(a => !a.answer) && (s.assessed || n.core)) { g.fillStyle = hi; g.strokeStyle = bg; g.lineWidth = 1.5; g.beginPath(); g.arc(p.x + out * .72, p.y - out * .72, 3.5, 0, 7); g.fill(); g.stroke(); }
     }
     let halo = 0;                                                        // 選んだ札の近傍を開く：破線の輪に、書き込みを一つずつ点で置く
     if (sel !== null && f.nodes[sel].asides?.length) {
-      const p = pts[sel], ids = f.nodes[sel].asides.slice(-BUDS); let at = 0; halo = Math.max(42, size(sel) + 26, Math.min(76, ids.length * 26 / Math.PI / 2 + .1)); g.globalAlpha = 1; g.lineWidth = 1.2;
+      const p = pts[sel], ids = f.nodes[sel].asides.slice(-BUDS); let at = 0; halo = Math.max(42, size(sel) + 26 + ringWidth(f.nodes[sel].strength), Math.min(76, ids.length * 26 / Math.PI / 2 + .1)); g.globalAlpha = 1; g.lineWidth = 1.2;
       for (;; halo += 24) {
         const row = ids.slice(at, at + Math.floor(Math.PI * 2 * halo / 26)); at += row.length;
         g.strokeStyle = tint(f.nodes[sel].field, .7); g.setLineDash([3, 5]); g.beginPath(); g.arc(p.x, p.y, halo, 0, 7); g.stroke(); g.setLineDash([]);
@@ -108,7 +114,7 @@ export function fieldView(canvas, opts) {
       if (shown >= (v.w < 520 ? 14 : 30)) break;
       const p = pts[i], big = f.nodes[i].core || f.nodes[i].ask || i === sel; if (p.x < 0 || p.x > v.w || p.y < 0 || p.y > v.h) continue;
       g.font = `${big ? '600 13px' : '12px'} system-ui,-apple-system,"Hiragino Sans",sans-serif`;
-      const r = (i === sel && halo ? halo + 5 : size(i)) + 7; let put = null;
+      const r = (i === sel && halo ? halo + 5 : size(i) + ringWidth(f.nodes[i].strength)) + 7; let put = null;
       for (const len of big ? [18, 11, 7] : [13, 8]) {                   // 右・左・下・上の順に、点にも題にも重ならない所を探す。なければ短くする
         const t = cardTitle(f.nodes[i].card, len), w = g.measureText(t).width, mid = Math.max(6, Math.min(v.w - w - 6, p.x - w / 2));
         put = [[p.x + r, p.y], [p.x - r - w, p.y], [mid, p.y + r + 8], [mid, p.y - r - 8]].map(([x, y]) => ({t, x, y, box: [x - 3, y - 9, x + w + 3, y + 9]}))

@@ -10,6 +10,7 @@ import {VERDICTS, DETAILS, parseProposals} from './ags.js';
 import {asideBox, asidesOf} from './aside.js';
 import {buildField, buildSpace, addProposals, setAsides, near, fieldName} from './field.js';
 import {fieldView} from './fieldview.js';
+import {strengths, growth, ANSWERS, GROUND} from './strength.js';
 import {SPLASH, BRANCH} from './config.js';
 import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard, booksFrom, findBook, searchBooks, cardsOfBook, readType, bookMarkdown} from './text.js';
 
@@ -500,9 +501,11 @@ async function renderCardSide() {
 // 別の端末との控え k にあって、いまのカード c にないもの。関係は一つずつ戻せる
 function lostParts(k, c, byId, box) {
   const ul = el('ul', null, 'list lost'), add = (t, v) => ul.append(el('li', t + '：' + (v || 'なし'))), src = x => hasSource(x) ? sourceText(x.source) : '';
-  for (const l of k.links) if (!c.links.some(x => x.type === l.type && x.to === l.to)) {
+  const sameLink = (x, l) => x.type === l.type && x.to === l.to, extra = l => [l.same, l.answer, l.why].join('|');
+  for (const l of k.links) if (!c.links.some(x => sameLink(x, l) && extra(x) === extra(l))) {
     const li = el('li'), b = el('button', 'この関係を戻す', 'small-btn'); li.append(ltag(l.type), byId.has(l.to) ? cardLink(byId.get(l.to)) : '（削除されたカード）');
-    b.onclick = () => { const r = cardEd.rec; if (r?.id !== c.id || r.links.some(x => x.type === l.type && x.to === l.to)) return; r.links.push({...l}); cardEd.change(true); renderCardSide(); };
+    if (l.answer || l.same) li.append(el('small', l.answer ? '応答：' + l.answer + '（' + l.why + '）' : '「同じ前提」の印つき', 'muted'));
+    b.onclick = () => { const r = cardEd.rec; if (r?.id !== c.id) return; const i = r.links.findIndex(x => sameLink(x, l)); if (i >= 0) r.links[i] = {...l}; else r.links.push({...l}); cardEd.change(true); renderCardSide(); };
     if (byId.has(l.to)) li.append(b); ul.append(li);
   }
   if (k.folders.join() !== c.folders.join()) add('フォルダ', k.folders.join(' '));
@@ -984,7 +987,7 @@ async function renderField(focus, space) {
   const asides = await store.getAll('asides');
   const shown = asks.filter(p => p.verdict !== '棄却' || $('agsAll').checked), ask = JSON.stringify(shown.map(p => [p.id, p.updated]));
   $('agsAllRow').hidden = !off; $('agsAllText').textContent = '棄却した提案も出す（' + off + '）';
-  const key = JSON.stringify([level, rejected, cards.map(c => [c.id, c.updated]).sort()]);
+  const key = fieldKeyOf(level, rejected, cards);
   if (key === fieldKey) {                                                 // 変わっていなければ、見ていた向きのまま
     setAsides(field, asides);
     if (space) buildSpace(field, {rejected});
@@ -994,9 +997,56 @@ async function renderField(focus, space) {
   }
   if (!focus && fieldAt && aside.typing() && $('fieldAside').contains($('aside'))) focus = fieldAt;   // 近傍を書いている途中で作り直すときは、選んだ札を保つ
   fieldKey = key; field = buildField(cards, {level, rejected}); if (space) buildSpace(field, {rejected});
-  askKey = ask; addProposals(field, shown); setAsides(field, asides); fieldList();
+  askKey = ask; addProposals(field, shown); setAsides(field, asides); weigh(cards); fieldList();
   fview ??= fieldView($('fieldCanvas'), {reduced: () => reduced.matches, onSelect: fieldPanel, onAside: id => aside.light(id)});
   const at = field.nodes.findIndex(n => n.card.id === focus); fview.set(field, at < 0 ? null : at, space);
+}
+const fieldKeyOf = (level, rejected, cards) => JSON.stringify([level, rejected, cards.map(c => [c.id, c.updated]).sort()]);
+// 強さ（strength.js）を札に持たせる。配置とつながりは変えない
+function weigh(cards) { const s = strengths(cards), by = mapOf(cards); for (const n of field.nodes) if (!n.ask) { n.card = by.get(n.card.id) || n.card; n.strength = s.get(n.card.id) || null; } }
+// 関係に印や応答を付ける。形は変わらないので、場を作り直さず、見ている向きを保つ
+async function markLink(from, to, test, change) {
+  const c = await store.get('cards', from), l = c?.links.find(l => l.to === to && test(l)), i = field.nodes.findIndex(n => n.card.id === to);
+  if (!l) { status('関係が見つかりません。開き直してください', true); return; }
+  const r = await store.putIfUnchanged('cards', {...c, links: c.links.map(x => x === l ? change(x) : x)}, c.updated).catch(() => ({ok: false}));
+  if (!r.ok) { status('ほかで変更されていたため、保存していません。もう一度押してください', true); return; }
+  await backup.markChanged(); const cards = await store.getAll('cards');
+  weigh(cards); fieldKey = fieldKeyOf(await store.getMeta(TREE_LEVEL) || 'normal', await store.getMeta(TREE_NO) || [], cards);
+  if (i >= 0 && fieldAt === to) fieldPanel(i); fview.wake(); status('記録しました');
+}
+function strengthPanel(i) {
+  const c = field.nodes[i].card, s = field.nodes[i].strength, box = el('div', null, 'power'), title = id => cardTitle(field.nodes.find(n => n.card.id === id)?.card, 36);
+  const jump = id => { const b = el('button', title(id), 'quiet'); b.onclick = () => fview.select(field.nodes.findIndex(n => n.card.id === id)); return b; };
+  box.append(el('h3', '根拠の道筋：' + (!s?.assessed ? '未評価' : s.fallen ? '棄却した結論' : s.n + '本')));
+  if (!s?.assessed) box.append(el('small', '「根拠」の関係をまだ記録していない。弱いという意味ではない。', 'muted'));
+  const ground = l => l.type === GROUND;
+  s?.paths.forEach((p, k) => {
+    const d = el('div', null, 'path'); d.append(el('b', String(k + 1)));
+    const body = el('div'); body.append(...p.cards.map(jump)); if (p.cards.length > 1) body.append(el('small', p.cards.length + '枚をまとめて1本（' + p.why + '）', 'muted'));
+    const marked = p.cards.filter(id => { const l = field.nodes.find(n => n.card.id === id).card.links.find(l => ground(l) && l.to === c.id); return l?.same && p.cards.includes(l.same); });
+    if (marked.length) { const b = el('button', '「同じ前提」の印を外す', 'small-btn'); b.onclick = async () => { b.disabled = true; for (const id of marked) await markLink(id, c.id, ground, ({same, ...l}) => l); }; body.append(b); }
+    if (s.paths.length > 1) {
+      const sel = el('select'); sel.setAttribute('aria-label', title(p.cards[0]) + ' と同じ前提の道筋'); sel.append(new Option('言い換えなら、同じ前提の道筋を選ぶ', ''));
+      s.paths.forEach((o, j) => { if (j !== k) sel.append(new Option((j + 1) + '：' + title(o.cards[0]), o.cards[0])); });
+      sel.onchange = () => { if (sel.value) markLink(p.cards.find(id => !marked.includes(id)) || p.cards[0], c.id, ground, l => ({...l, same: sel.value})); }; body.append(sel);
+    }
+    d.append(body); box.append(d);
+  });
+  for (const o of s?.out || []) { const d = el('div', null, 'path off'), body = el('div'); body.append(jump(o.id), el('small', '数えていない：' + o.why, 'muted')); d.append(el('b', '−'), body); box.append(d); }
+  if (s?.against.length) box.append(el('h3', '反論 ' + s.against.length + '件' + (s.against.some(a => !a.answer) ? '（未応答 ' + s.against.filter(a => !a.answer).length + '）' : '')), el('small', '反論の数も応答も、太さには足さない。棄却すると輪は太くならない。', 'muted'));
+  for (const a of s?.against || []) {
+    const d = el('div', null, 'path'), body = el('div'), row = el('div', null, 'row'), sel = el('select'), why = el('input'), save = el('button', '記録', 'small-btn');
+    sel.append(new Option('未応答', '')); for (const [v, t] of [['維持', '応答して、結論を維持した'], ['修正', '結論を修正した'], ['棄却', '結論を棄却した']]) if (ANSWERS.includes(v)) sel.append(new Option(t, v));
+    sel.value = a.answer; why.value = a.why; sel.setAttribute('aria-label', '反論への応答'); why.setAttribute('aria-label', '応答の理由'); why.placeholder = '理由（維持・修正・棄却のときは必要）';
+    save.onclick = () => {
+      const answer = sel.value, t = why.value.trim(); if (answer && !t) { status('応答の理由を書いてください', true); why.focus(); return; }
+      markLink(a.id, c.id, l => l.type === a.type, ({answer: _, why: __, answered, ...l}) => answer ? {...l, answer, why: t, answered: now()} : l);
+    };
+    row.append(sel, why, save); body.append(jump(a.id), row); d.append(ltag(a.type), body); box.append(d);
+  }
+  const g = s?.assessed ? growth(field.nodes.filter(n => !n.ask).map(n => n.card), c.id) : [];
+  if (g.length) box.append(el('small', '移り変わり：' + g.map(x => new Date(x.at).toLocaleDateString('ja-JP', {month: 'numeric', day: 'numeric'}) + ' ' + (x.fallen ? '棄却' : x.n + '本')).join(' → '), 'muted'));
+  return box;
 }
 function fieldList() {
   const asks = field.nodes.length - field.count;
@@ -1024,7 +1074,7 @@ function fieldPanel(i) {
   const kin = location.hash.startsWith('#space') ? field.space.kin(i) : [], ku = el('ul');
   for (const k of kin) { const li = el('li'), b = el('button'); b.append(cardTitle(field.nodes[k.i].card, 40), el('small', ' 共通の語：' + k.words.join('・'), 'muted')); b.onclick = () => fview.select(k.i); li.append(b); ku.append(li); }
   for (const [t, h] of [['カードを開く', '#card/'], ['系統を見る', '#tree/']]) { const a = el('a', null, 'newslink'); a.href = h + c.id; a.append(el('b', t)); go.append(a, ' '); }
-  box.replaceChildren(head, el('small', o ? '場 ' + fieldName(n.field) + '（' + o.size + '枚）· ' + (n.core ? 'この場の中心' : '中心：' + cardTitle(field.nodes[o.core].card, 24)) : 'まだどのカードともつながっていない', 'muted'), ul, ...(kin.length ? [el('small', '語が近い札（つながりは未記録）', 'muted'), ku] : []), go);
+  box.replaceChildren(head, el('small', o ? '場 ' + fieldName(n.field) + '（' + o.size + '枚）· ' + (n.core ? 'この場の中心' : '中心：' + cardTitle(field.nodes[o.core].card, 24)) : 'まだどのカードともつながっていない', 'muted'), ul, ...(kin.length ? [el('small', '語が近い札（つながりは未記録）', 'muted'), ku] : []), strengthPanel(i), go);
 }
 // 提案の札：問い、もとにしたカード、添え書き、採否。採否は拓未が選ぶ。理由は求めない
 function askPanel(box, i) {

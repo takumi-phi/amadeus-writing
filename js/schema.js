@@ -3,9 +3,10 @@
 // 設計の根拠：Notion「AWS｜第1回開発会議 議事録」第1〜4号議案
 import {isDate} from './merge.js';
 import {VERDICTS, DETAILS} from './ags.js';
+import {GROUND, AGAINST, ANSWERS} from './strength.js';
 
 export const APP = 'amadeus-writing';
-export const SCHEMA = 8;            // JSONバックアップの形式版。形を変えたら上げ、migrate() に変換を足す（2：引用カード kind・source、3：出典に出版社 publisher、4：点検読書カード note、5：フロー flows、6：AGSの提案 proposals、7：近傍の書き込み asides、8：版にカード全体 card）
+export const SCHEMA = 9;            // JSONバックアップの形式版。形を変えたら上げ、migrate() に変換を足す（2：引用カード kind・source、3：出典に出版社 publisher、4：点検読書カード note、5：フロー flows、6：AGSの提案 proposals、7：近傍の書き込み asides、8：版にカード全体 card、9：関係「根拠」と反論への応答）
 export const DB_NAME = 'amadeus-writing';
 export const DB_VERSION = 4;        // IndexedDBの版。ストアを増やしたら上げる（2：flows、3：proposals、4：asides）
 export const STORES = ['cards', 'revisions', 'works', 'flows', 'proposals', 'asides']; // バックアップ・統合の対象
@@ -17,7 +18,7 @@ export const KINDS = {thought: '思索', quote: '引用', reading: '点検読書
 // 点検読書カードの種類（アドラー式の点検読書の成果物と、Biblioscope の欄から）。引用は kind 'quote' として保存する
 export const READ_TYPES = ['要約', '構成', '主張', '引用', '概念', '疑問', '関連'];
 export const NOTE_TYPES = READ_TYPES.filter(t => t !== '引用');
-export const LINK_TYPES = ['補足', '反論', '派生', '具体例', '類似', '矛盾', '関係未確定'];
+export const LINK_TYPES = ['補足', '反論', '根拠', '派生', '具体例', '類似', '矛盾', '関係未確定'];
 
 // 近傍の書き込みの種類。独立したカードにするほどではないもの（2026-12-28 拓未の依頼）
 export const ASIDE_TYPES = ['補足', '疑問', '定義', '論拠', '反証', '文献', '着想'];
@@ -35,6 +36,14 @@ const base = x => {
 // フォルダ：空白・読点区切り。「哲学/言語」のように / で階層を表す
 export const parseFolders = s => [...new Set(String(s).split(/[\s,、，]+/).map(t => t.replace(/^\/+|\/+$/g, '').trim()).filter(Boolean))].slice(0, 20);
 
+// 関係：根拠には same（同じ前提とみなす、もう一枚の根拠のID）、反論・矛盾には answer（応答）・why（理由）・answered（応答した日時）が付くことがある
+function normalizeLink(l) {
+  const r = {type: l.type, to: l.to, at: isDate(l.at) ? l.at : ''};
+  if (l.type === GROUND && str(l.same)) r.same = l.same;
+  if (AGAINST.includes(l.type) && ANSWERS.includes(l.answer)) { r.answer = l.answer; r.why = str(l.why); r.answered = isDate(l.answered) ? l.answered : ''; }
+  return r;
+}
+
 // カード：本文だけで書ける。created（作成日時）は固定、updated（最終更新）は自動、conceived（着想日時）は任意
 function normalizeCard(x) {
   const c = base(x);
@@ -46,7 +55,7 @@ function normalizeCard(x) {
   c.conceived = str(x.conceived);
   c.folders = Array.isArray(x.folders) ? parseFolders(x.folders.filter(t => typeof t === 'string').join(' ')) : [];
   c.links = Array.isArray(x.links) ? x.links.filter(l => l && LINK_TYPES.includes(l.type) && typeof l.to === 'string' && l.to)
-    .map(l => ({type: l.type, to: l.to, at: isDate(l.at) ? l.at : ''})) : [];
+    .map(normalizeLink) : [];
   c.origin = x.origin && typeof x.origin === 'object' && typeof x.origin.workId === 'string'
     ? {workId: x.origin.workId, quote: str(x.origin.quote)} : null;
   return c;
@@ -152,6 +161,7 @@ export function migrate(data) {
   if (data.schema === 5) data = {...data, schema: 6};          // 5 → 6：提案がないだけ
   if (data.schema === 6) data = {...data, schema: 7};          // 6 → 7：近傍がないだけ
   if (data.schema === 7) data = {...data, schema: 8};          // 7 → 8：版に card がないだけ
+  if (data.schema === 8) data = {...data, schema: 9};          // 8 → 9：「根拠」と応答がないだけ
   if (data.schema === SCHEMA) return data;
   throw Error('対応していない形式版です（schema ' + data.schema + '）');
 }

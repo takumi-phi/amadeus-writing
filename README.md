@@ -13,7 +13,7 @@
 | --- | --- |
 | WRITE | 起動演出のあと最初に出る。本文だけで一枚保存（SAVE・⌘/Ctrl+Enter）。書きかけは端末内に退避 |
 | MENU → ARCHIVE | カード一覧。日付ごとのタイムライン、検索、フォルダ（/ で階層）・未分類での絞り込み |
-| カード | 本文・フォルダ・着想日時、近傍（カードにするほどではない書き込み。カードに変えられる）、関係（補足・反論・派生・具体例・類似・矛盾・関係未確定）、書き足す、収録先の篇、版の履歴 |
+| カード | 本文・フォルダ・着想日時、近傍（カードにするほどではない書き込み。カードに変えられる）、関係（補足・反論・根拠・派生・具体例・類似・矛盾・関係未確定）、書き足す、収録先の篇、版の履歴 |
 | MENU → BUILD | 篇。カードを節として並べる（一枚で一節／複数枚で一節）、並べ替え・結合・分割・差し込み、断章版プレビュー。随筆に展開した草稿は独立して推敲し、推敲中の問いを発端つきのカードに戻せる |
 | MENU → FIELD | カードを立体の場に置いて見る（TREE と同じつながり）。中心の一枚へ収束する。回す・拡大・札を選んでたどる。「3D」では床の近さ＝語の近さ、高さ＝書いた順、線＝つながりとして並べる。近傍の書き込みが多い札ほど光の輪が広がり、選ぶと書き込みを点で開く。DISCOVER で頼んだ提案（AGS）の返事を貼り付けて取り込むと、もとのカードへ橙の太い破線でつなぐ。採否（引き受ける・保留・棄却）を付けられる。|
 | ASK（DISCOVER） | 提案を頼む（保存先と依頼文を入れた状態で Claude Code を開く。送信は本人が押す）、端末内の集計 |
@@ -29,11 +29,11 @@
 
 編集画面の保存は Amadeus の紅莉栖班レビュー A-R01・A-R02・A-R04 の修正と同じ規則（版の照合、競合時は保存せず退避、書けない入力が残る間は移動を止める）。
 
-JSON形式（schema 8）：`{app: 'amadeus-writing', schema: 8, exported, data: {cards, revisions, works, flows, proposals, asides}, deleted: {ストア名: [{id, deleted}]}}`
+JSON形式（schema 9）：`{app: 'amadeus-writing', schema: 9, exported, data: {cards, revisions, works, flows, proposals, asides}, deleted: {ストア名: [{id, deleted}]}}`
 
 - `proposals`：`{id, created, updated, question, text, from[カードのID], detail{basis, guess, needs, done, premises, dropped}, verdict（'未定' | '引き受ける' | '保留' | '棄却'）}`。AIの提案なので、カードとは別に置く
 - `asides`：近傍の書き込み `{id, created, updated, cardId, type（補足・疑問・定義・論拠・反証・文献・着想）, text}`。カードとは別に置き、カードを消すと一緒に消える。別の端末で消したカードへの書き込みは、画面には出ないが記録に残る
-- `cards`：`{id, created, updated, text, kind（'thought' 思索 | 'quote' 引用）, source{author, title, publisher, locator}, conceived, folders[], links[{type, to, at}], origin{workId, quote}|null}`
+- `cards`：`{id, created, updated, text, kind（'thought' 思索 | 'quote' 引用）, source{author, title, publisher, locator}, conceived, folders[], links[{type, to, at, same（根拠：同じ前提とみなす根拠のID・任意）, answer・why・answered（反論・矛盾：応答・理由・日時、任意）}], origin{workId, quote}|null}`
 - schema 1（v0.1）・schema 2（v0.2.0）・schema 3（v0.2.1）・schema 4（v0.4.0 まで）のバックアップも読める（schema 1 のカードは思索、schema 2 の出典は出版社が空として扱う）
 - カードの kind は thought（思索）・quote（引用）・reading（点検読書）。点検読書は note に種類（要約・構成・主張・概念・疑問・関連）を持ち、出典 source に本を持つ
 - `revisions`：書き換える前の本文 `{id, cardId, created（旧版の更新日時）, updated（書き換えた日時）, text, card（二台で別々に直して採らなかった側のカード全体。編集で残した版にはない）}`

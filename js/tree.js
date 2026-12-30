@@ -5,7 +5,7 @@ import {cardTitle, isQuote, isReading} from './schema.js';
 
 export const LEVELS = {none: Infinity, few: .3, normal: .18, many: .1};   // 候補に必要な近さ（0〜1）
 // 親を選ぶ順：関係が複数あるカードは、系統を最もよく表す関係の相手を親にし、残りは「ほかの関係」に出す
-const RANK = ['派生', '反論', '補足', '具体例', '矛盾', '類似', '関係未確定'];
+const RANK = ['派生', '反論', '根拠', '補足', '具体例', '矛盾', '類似', '関係未確定'];
 const STOP = new Set('the and for that this with from are was not but you his her have has which what who can will its into our their they'.split(' '));
 export const pairKey = (a, b) => [a, b].sort().join('|');
 
