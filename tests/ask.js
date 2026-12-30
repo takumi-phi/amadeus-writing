@@ -43,6 +43,20 @@ const TOKEN = 'github_pat_dummy', GH = 'https://api.github.com/', CL = 'https://
   await go('#settings', 'settings'); await p.click('#syncNow'); await p.waitForFunction(() => document.querySelector('#syncBadge').textContent === '送信済み'); await p.click('#syncAuto'); await p.waitForFunction(() => document.querySelector('#syncAuto').textContent.includes('オフ'));
   await write('架空のカード五'); const n = S.puts; await go('#discover', 'discover'); ok(await says('押すと届ける') && S.puts === n, '自動保存を止めていれば、画面を開いただけでは送らない');
   await p.click('#askGo', {force: true}); ok(await says('もう一度押す') && S.puts === n + 1, '押せば届ける');
+  // 返事の取り込み
+  ok(q.includes('```json') && q.includes('一行に詰める') && q.includes('「コピー」ボタン'), '返事を、コピーボタン付きの一行の枠で頼む');
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']); await go('#discover', 'discover');
+  const rows = s => p.evaluate(async s => (await import('./js/store.js')).getAll(s), s), cs = await rows('cards'), copy = t => p.evaluate(t => navigator.clipboard.writeText(t), t), taken = t => p.waitForFunction(t => document.querySelector('#askTaken').textContent.includes(t), t, {timeout: 5000}).then(() => true, () => false);
+  const reply = JSON.stringify({ags: 1, question: '対話とは', proposals: [{text: '<b>架空の問い</b>', ids: [cs[0].id.slice(0, 8)], guess: '推測'}, {text: '根拠のない問い', ids: ['zzzzzzzz']}]});
+  await copy(reply); await p.click('#askPaste'); ok(await taken('1件取り込んだ') && await taken('根拠のない問い') && await p.locator('#askTaken b').count() === 0, '枠の中身を写して一押しで取り込み、入らなかったものも示す');
+  { const l = await rows('proposals'); ok(l.length === 1 && l[0].verdict === '未定' && l[0].from[0] === cs[0].id && (await rows('cards')).length === cs.length, '未定の提案として置き、カードは増えない'); }
+  ok(await p.evaluate(() => { const a = document.querySelector('#askPaste').getBoundingClientRect(), b = document.querySelector('#askTaken').getBoundingClientRect(); return b.top >= a.bottom && b.top - a.bottom < 40 && document.documentElement.scrollWidth <= innerWidth; }), '結果はボタンのすぐ下に出て、横にはみ出さない'); await tall(p, '#askPaste, #askTaken a', '返事の取り込み');
+  if (process.env.SHOT) await p.screenshot({path: process.env.SHOT, fullPage: true});
+  await copy('返事：\n```json\n' + reply + '\n```'); await p.click('#askPaste'); ok(await taken('取り込み済み') && (await rows('proposals')).length === 1, '返事を丸ごと写しても読め、同じ提案は増えない');
+  await copy('関係のない文'); await p.click('#askPaste'); ok(await taken('見つからない') && (await rows('proposals')).length === 1, '関係のない写しは断る');
+  await p.evaluate(() => { navigator.clipboard.readText = () => Promise.reject(Error('x')); }); await p.click('#askPaste'); ok(await taken('読めなかった') && await p.locator('#askBack').isVisible(), '写しを読めなければ、手で貼る欄を開く');
+  await p.fill('#askBack', reply.replace('架空の問い', '別の問い')); await p.click('#askTake'); ok(await taken('1件取り込んだ') && (await rows('proposals')).length === 2, '手で貼っても取り込める');
+  await p.click('#askTaken a'); await p.waitForSelector('[data-screen=field]:not([hidden])'); ok(await p.waitForFunction(() => document.getElementById('fieldInfo').textContent.includes('提案'), null, {timeout: 5000}).then(() => true, () => false), '取り込んだ提案を FIELD で見られる');
   const real = errs.filter(e => !/status of 404|ERR_INTERNET_DISCONNECTED/.test(e)); ok(!real.length, 'エラー・想定外の通信なし ' + real.join(' / '));
   await b.close(); server.close(); finish();
 })().catch(e => { console.log('FAIL ' + e.message); process.exit(1); });

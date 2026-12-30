@@ -693,6 +693,19 @@ async function renderAsk() {
 async function askReady() { await flushAll(); if (sync.config()?.auto) sync.run(); await renderAsk(); }
 $('askQ').oninput = () => { grow($('askQ')); const c = sync.config(); if (c) $('askGo').href = askUrl(c.repo, $('askQ').value); };
 $('askGo').onclick = async e => { if (asking.go) return; e.preventDefault(); if (asking.send) { await sync.run(); await renderAsk(); if (asking.go) $('askInfo').textContent = 'カードが届いた。もう一度押すと Claude が開く。'; } };
+// 返事の取り込み。結果も失敗も、押したボタンのすぐ下に出す（上端まで戻らなくてよいように）
+async function takeReply(text) {
+  const box = $('askTaken'), r = parseProposals(text, await store.getAll('cards')), have = new Set((await store.getAll('proposals')).map(p => p.id)), fresh = r.items.filter(p => !have.has(p.id));
+  const n = fresh.length ? await keepProposals(fresh) : 0, was = r.items.length - fresh.length, go = r.items[0] && el('a', 'FIELD で見る'); if (go) go.href = '#field/' + r.items[0].from[0];
+  const ul = el('ul', null, 'askplan'); for (const p of fresh) ul.append(el('li', p.text)); $('askBack').value = '';
+  box.replaceChildren(el('p', (n ? '提案を' + n + '件取り込んだ。' : '新しい提案はない。') + (was ? was + '件は取り込み済み。' : '')), ...(n ? [ul] : []), ...r.bad.map(b => el('p', b, 'warn')), ...(go ? [go] : []));
+}
+const takeFail = m => $('askTaken').replaceChildren(el('p', m, 'warn'));
+$('askPaste').onclick = async () => {
+  let t; try { t = await navigator.clipboard.readText(); } catch { $('askHand').open = true; takeFail('写した文を読めなかった。下の欄に貼って「取り込む」を押す。'); $('askBack').focus({preventScroll: true}); return; }
+  try { await takeReply(t); } catch (e) { takeFail(e.message); }
+};
+$('askTake').onclick = async () => { try { await takeReply($('askBack').value); } catch (e) { takeFail(e.message); } };
 async function renderDiscover() {
   const cards = await store.getAll('cards'), works = await store.getAll('works');
   const used = new Set(works.flatMap(w => w.sections.flatMap(s => s.cards)));
@@ -1108,6 +1121,11 @@ async function judge(p, verdict) {
 }
 $('agsAll').onchange = redraw;
 let agsPlan = null;
+// 取り込む提案を、未定として置く（FIELD と DISCOVER の両方から使う）
+async function keepProposals(list) {
+  const t = Date.now(), n = await store.putMany('proposals', list.map(({missing, ...p}, i) => { const at = new Date(t + i).toISOString(); return {...p, created: at, updated: at, verdict: '未定'}; }));
+  await backup.markChanged(); return n;
+}
 $('agsIn').oninput = () => { agsPlan = null; $('agsPlan').replaceChildren(); $('agsAdd').hidden = true; };
 $('agsCheck').onclick = async () => {
   const box = $('agsPlan'); agsPlan = null; $('agsAdd').hidden = true;
@@ -1120,10 +1138,9 @@ $('agsCheck').onclick = async () => {
   } catch (e) { box.replaceChildren(el('p', e.message, 'warn')); }
 };
 $('agsAdd').onclick = async () => {
-  if (!agsPlan?.length) return; const t = Date.now(), list = agsPlan; agsPlan = null; $('agsAdd').hidden = true;
+  if (!agsPlan?.length) return; const list = agsPlan; agsPlan = null; $('agsAdd').hidden = true;
   try {
-    const n = await store.putMany('proposals', list.map(({missing, ...p}, i) => { const at = new Date(t + i).toISOString(); return {...p, created: at, updated: at, verdict: '未定'}; }));
-    await backup.markChanged(); $('agsIn').value = ''; $('agsPlan').replaceChildren(); status('提案を' + n + '件取り込みました'); await redraw(); $('fieldWrap').scrollIntoView({block: 'start', behavior: reduced.matches ? 'auto' : 'smooth'});
+    const n = await keepProposals(list); $('agsIn').value = ''; $('agsPlan').replaceChildren(); status('提案を' + n + '件取り込みました'); await redraw(); $('fieldWrap').scrollIntoView({block: 'start', behavior: reduced.matches ? 'auto' : 'smooth'});
   } catch { status('提案を保存できませんでした', true); }
 };
 $('fieldPick').onchange = () => fview.select($('fieldPick').value === '' ? null : +$('fieldPick').value);

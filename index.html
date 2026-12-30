@@ -322,13 +322,21 @@
 
   <section class="screen" data-screen="discover" hidden>
     <h1>DISCOVER</h1>
-    <h2>提案を頼む</h2>
+    <h2>1. 提案を頼む</h2>
     <p class="muted small">Claude が保存先のカードをすべて読み、次の問いを3件まで出す。採るかどうかは自分で決める。</p>
     <label for="askQ">問い（空でもよい）</label>
     <textarea id="askQ" rows="2" maxlength="500"></textarea>
     <p class="actions tight"><a id="askGo" class="primary-link" target="_blank" rel="noopener">提案を頼む</a></p>
     <p id="askInfo" class="muted small" role="status"></p>
     <p class="actions tight" id="askSetup" hidden><a href="#settings" class="newslink"><b>SETTINGS</b><span>外部への自動保存をつなぐ</span></a></p>
+    <h2>2. 返事を取り込む</h2>
+    <p class="actions tight"><button id="askPaste" class="primary">写した返事を取り込む</button></p>
+    <div id="askTaken" role="status"></div>
+    <p class="muted small">Claude の返事の最後にある枠の「コピー」を押し、ここに戻って押す。「ペースト」と出たら、それも押す。提案はカードにはならず、採否は FIELD で決める。</p>
+    <details class="rev" id="askHand"><summary>うまくいかないとき（手で貼る）</summary>
+      <textarea id="askBack" rows="5" aria-label="返事の貼り付け" placeholder="Claude の返事を丸ごと、または最後の枠の中身を貼り付ける" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+      <p class="actions tight"><button id="askTake">取り込む</button></p>
+    </details>
     <h2>集計</h2>
     <ul id="discoverList" class="list"></ul>
   </section>
@@ -372,7 +380,7 @@
       <dt>保存</dt><dd id="setStorage"></dd>
       <dt>永続化</dt><dd id="setPersist"></dd>
       <dt>動き</dt><dd id="setMotion"></dd>
-      <dt>版</dt><dd>v0.18.0（収束点の太さ・近傍の書き込みと光の輪・提案を頼む・提案の取り込み・空間表示 FIELD と3D・FLOW の候補・上端のメニュー・書名の候補・蔵書との連携・オフライン起動・外部への自動保存・明るい表示・フロー・系統樹・カード・引用カード（出典の自動入力）・点検読書・断章集と随筆・版の履歴・取り込み）</dd>
+      <dt>版</dt><dd>v0.19.0（返事を一押しで取り込む・収束点の太さ・近傍の書き込みと光の輪・提案を頼む・提案の取り込み・空間表示 FIELD と3D・FLOW の候補・上端のメニュー・書名の候補・蔵書との連携・オフライン起動・外部への自動保存・明るい表示・フロー・系統樹・カード・引用カード（出典の自動入力）・点検読書・断章集と随筆・版の履歴・取り込み）</dd>
     </dl>
 
     <h2>オフラインで使う</h2>
