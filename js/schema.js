@@ -36,11 +36,14 @@ const base = x => {
 // フォルダ：空白・読点区切り。「哲学/言語」のように / で階層を表す
 export const parseFolders = s => [...new Set(String(s).split(/[\s,、，]+/).map(t => t.replace(/^\/+|\/+$/g, '').trim()).filter(Boolean))].slice(0, 20);
 
-// 関係：根拠には same（同じ前提とみなす、もう一枚の根拠のID）、反論・矛盾には answer（応答）・why（理由）・answered（応答した日時）が付くことがある
+// 関係：根拠には same（同じ前提とみなす、もう一枚の根拠のID）、反論・矛盾には answers（応答の履歴。古い順の [{answer, why, at}]、answer が空なら未応答に戻した記録）が付くことがある
 function normalizeLink(l) {
   const r = {type: l.type, to: l.to, at: isDate(l.at) ? l.at : ''};
   if (l.type === GROUND && str(l.same)) r.same = l.same;
-  if (AGAINST.includes(l.type) && ANSWERS.includes(l.answer)) { r.answer = l.answer; r.why = str(l.why); r.answered = isDate(l.answered) ? l.answered : ''; }
+  if (AGAINST.includes(l.type) && Array.isArray(l.answers)) {
+    const list = l.answers.filter(a => a && isDate(a.at) && (a.answer === '' || ANSWERS.includes(a.answer))).map(a => ({answer: a.answer, why: str(a.why), at: a.at})).sort((a, b) => a.at.localeCompare(b.at));
+    if (list.length) r.answers = list;
+  }
   return r;
 }
 

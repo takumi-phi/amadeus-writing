@@ -10,7 +10,7 @@ import {VERDICTS, DETAILS, parseProposals} from './ags.js';
 import {asideBox, asidesOf} from './aside.js';
 import {buildField, buildSpace, addProposals, setAsides, near, fieldName} from './field.js';
 import {fieldView} from './fieldview.js';
-import {strengths, growth, ANSWERS, GROUND} from './strength.js';
+import {strengths, growth, joinAnswers, ANSWERS, GROUND} from './strength.js';
 import {SPLASH, BRANCH} from './config.js';
 import {fragmentsMarkdown, essayMarkdown, essaySeed, cardsMarkdown, sectionText, splitText, matchCard, booksFrom, findBook, searchBooks, cardsOfBook, readType, bookMarkdown} from './text.js';
 
@@ -501,11 +501,11 @@ async function renderCardSide() {
 // 別の端末との控え k にあって、いまのカード c にないもの。関係は一つずつ戻せる
 function lostParts(k, c, byId, box) {
   const ul = el('ul', null, 'list lost'), add = (t, v) => ul.append(el('li', t + '：' + (v || 'なし'))), src = x => hasSource(x) ? sourceText(x.source) : '';
-  const sameLink = (x, l) => x.type === l.type && x.to === l.to, extra = l => [l.same, l.answer, l.why].join('|');
-  for (const l of k.links) if (!c.links.some(x => sameLink(x, l) && extra(x) === extra(l))) {
+  const sameLink = (x, l) => x.type === l.type && x.to === l.to, kept = (x, l) => (!l.same || x.same === l.same) && joinAnswers(x.answers, l.answers).length === (x.answers || []).length;
+  for (const l of k.links) if (!c.links.some(x => sameLink(x, l) && kept(x, l))) {
     const li = el('li'), b = el('button', 'この関係を戻す', 'small-btn'); li.append(ltag(l.type), byId.has(l.to) ? cardLink(byId.get(l.to)) : '（削除されたカード）');
-    if (l.answer || l.same) li.append(el('small', l.answer ? '応答：' + l.answer + '（' + l.why + '）' : '「同じ前提」の印つき', 'muted'));
-    b.onclick = () => { const r = cardEd.rec; if (r?.id !== c.id) return; const i = r.links.findIndex(x => sameLink(x, l)); if (i >= 0) r.links[i] = {...l}; else r.links.push({...l}); cardEd.change(true); renderCardSide(); };
+    if (l.answers || l.same) li.append(el('small', l.answers ? '応答：' + l.answers.map(a => (a.answer || '未応答') + (a.why ? '（' + a.why + '）' : '')).join(' → ') : '「同じ前提」の印つき', 'muted'));
+    b.onclick = () => { const r = cardEd.rec; if (r?.id !== c.id) return; const i = r.links.findIndex(x => sameLink(x, l)); if (i >= 0) { const answers = joinAnswers(r.links[i].answers, l.answers); r.links[i] = {...r.links[i], ...l, ...(answers.length ? {answers} : {})}; } else r.links.push({...l}); cardEd.change(true); renderCardSide(); };
     if (byId.has(l.to)) li.append(b); ul.append(li);
   }
   if (k.folders.join() !== c.folders.join()) add('フォルダ', k.folders.join(' '));
@@ -1004,16 +1004,19 @@ async function renderField(focus, space) {
 const fieldKeyOf = (level, rejected, cards) => JSON.stringify([level, rejected, cards.map(c => [c.id, c.updated]).sort()]);
 // 強さ（strength.js）を札に持たせる。配置とつながりは変えない
 function weigh(cards) { const s = strengths(cards), by = mapOf(cards); for (const n of field.nodes) if (!n.ask) { n.card = by.get(n.card.id) || n.card; n.strength = s.get(n.card.id) || null; } }
-// 関係に印や応答を付ける。形は変わらないので、場を作り直さず、見ている向きを保つ
-async function markLink(from, to, test, change) {
-  const c = await store.get('cards', from), l = c?.links.find(l => l.to === to && test(l)), i = field.nodes.findIndex(n => n.card.id === to);
-  if (!l) { status('関係が見つかりません。開き直してください', true); return; }
-  const r = await store.putIfUnchanged('cards', {...c, links: c.links.map(x => x === l ? change(x) : x)}, c.updated).catch(() => ({ok: false}));
+// カード from の関係を書き換える。fn は新しい関係の一覧を返す。shape: 線が増減するか（増減したら場を作り直す）
+async function editLinks(from, to, fn, shape = false) {
+  const c = await store.get('cards', from), links = c && fn(c.links), i = field.nodes.findIndex(n => n.card.id === to);
+  if (!links) { status('関係が見つかりません。開き直してください', true); return; }
+  const r = await store.putIfUnchanged('cards', {...c, links}, c.updated).catch(() => ({ok: false}));
   if (!r.ok) { status('ほかで変更されていたため、保存していません。もう一度押してください', true); return; }
-  await backup.markChanged(); const cards = await store.getAll('cards');
-  weigh(cards); fieldKey = fieldKeyOf(await store.getMeta(TREE_LEVEL) || 'normal', await store.getMeta(TREE_NO) || [], cards);
-  if (i >= 0 && fieldAt === to) fieldPanel(i); fview.wake(); status('記録しました');
+  await backup.markChanged(); status('記録しました');
+  if (shape) return renderField(to, location.hash.startsWith('#space'));
+  const cards = await store.getAll('cards'); weigh(cards); fieldKey = fieldKeyOf(await store.getMeta(TREE_LEVEL) || 'normal', await store.getMeta(TREE_NO) || [], cards);
+  if (i >= 0 && fieldAt === to) fieldPanel(i); fview.wake();
 }
+// 当てはまる関係だけを変える。change が null を返したら外す
+const markLink = (from, to, test, change, shape) => editLinks(from, to, links => links.some(l => l.to === to && test(l)) ? links.flatMap(l => l.to === to && test(l) ? change(l) || [] : l) : null, shape);
 function strengthPanel(i) {
   const c = field.nodes[i].card, s = field.nodes[i].strength, box = el('div', null, 'power'), title = id => cardTitle(field.nodes.find(n => n.card.id === id)?.card, 36);
   const jump = id => { const b = el('button', title(id), 'quiet'); b.onclick = () => fview.select(field.nodes.findIndex(n => n.card.id === id)); return b; };
@@ -1021,17 +1024,24 @@ function strengthPanel(i) {
   if (!s?.assessed) box.append(el('small', '「根拠」の関係をまだ記録していない。弱いという意味ではない。', 'muted'));
   const ground = l => l.type === GROUND;
   s?.paths.forEach((p, k) => {
-    const d = el('div', null, 'path'); d.append(el('b', String(k + 1)));
-    const body = el('div'); body.append(...p.cards.map(jump)); if (p.cards.length > 1) body.append(el('small', p.cards.length + '枚をまとめて1本（' + p.why + '）', 'muted'));
+    const d = el('div', null, 'path'); d.append(el('b', '①②③④⑤⑥⑦⑧⑨⑩'[k] || String(k + 1)));
+    const body = el('div'); for (const id of p.cards) { const line = el('div', null, 'ground'), x = el('button', '外す', 'small-btn'); x.setAttribute('aria-label', title(id) + ' を根拠から外す'); x.onclick = () => { if (confirm('「根拠」の関係を外しますか？\n（カードは消えない）')) markLink(id, c.id, ground, () => null, true); }; line.append(jump(id), x); body.append(line); }
+    if (p.cards.length > 1) body.append(el('small', p.cards.length + '枚で' + p.n + '本（共有：' + p.why + '）', 'muted'));
     const marked = p.cards.filter(id => { const l = field.nodes.find(n => n.card.id === id).card.links.find(l => ground(l) && l.to === c.id); return l?.same && p.cards.includes(l.same); });
     if (marked.length) { const b = el('button', '「同じ前提」の印を外す', 'small-btn'); b.onclick = async () => { b.disabled = true; for (const id of marked) await markLink(id, c.id, ground, ({same, ...l}) => l); }; body.append(b); }
     if (s.paths.length > 1) {
       const sel = el('select'); sel.setAttribute('aria-label', title(p.cards[0]) + ' と同じ前提の道筋'); sel.append(new Option('言い換えなら、同じ前提の道筋を選ぶ', ''));
-      s.paths.forEach((o, j) => { if (j !== k) sel.append(new Option((j + 1) + '：' + title(o.cards[0]), o.cards[0])); });
+      s.paths.forEach((o, j) => { if (j !== k) sel.append(new Option(('①②③④⑤⑥⑦⑧⑨⑩'[j] || j + 1) + ' ' + title(o.cards[0]), o.cards[0])); });
       sel.onchange = () => { if (sel.value) markLink(p.cards.find(id => !marked.includes(id)) || p.cards[0], c.id, ground, l => ({...l, same: sel.value})); }; body.append(sel);
     }
     d.append(body); box.append(d);
   });
+  // 根拠をここから足す：すでにつながっている札を先に並べる
+  const has = new Set([...s?.paths.flatMap(p => p.cards) || [], ...s?.out.map(o => o.id) || [], c.id]), close = new Set(near(field, i).filter(x => !x.e.ask).map(x => x.i));
+  const pick = el('select'), add = el('button', '根拠にする', 'small-btn'), line = el('div', null, 'row'); pick.setAttribute('aria-label', '根拠にするカード'); pick.append(new Option('根拠になるカードを選ぶ', ''));
+  for (const [t, f] of [['つながっている札', j => close.has(j)], ['ほかの札', j => !close.has(j)]]) { const g = el('optgroup'); g.label = t; field.nodes.forEach((n, j) => { if (!n.ask && !has.has(n.card.id) && f(j)) g.append(new Option(cardTitle(n.card, 30), n.card.id)); }); if (g.children.length) pick.append(g); }
+  add.onclick = () => { if (!pick.value) { status('根拠になるカードを選んでください', true); return; } editLinks(pick.value, c.id, links => [...links, {type: GROUND, to: c.id, at: now()}], true); };
+  line.append(pick, add); box.append(line);
   for (const o of s?.out || []) { const d = el('div', null, 'path off'), body = el('div'); body.append(jump(o.id), el('small', '数えていない：' + o.why, 'muted')); d.append(el('b', '−'), body); box.append(d); }
   if (s?.against.length) box.append(el('h3', '反論 ' + s.against.length + '件' + (s.against.some(a => !a.answer) ? '（未応答 ' + s.against.filter(a => !a.answer).length + '）' : '')), el('small', '反論の数も応答も、太さには足さない。棄却すると輪は太くならない。', 'muted'));
   for (const a of s?.against || []) {
@@ -1040,9 +1050,11 @@ function strengthPanel(i) {
     sel.value = a.answer; why.value = a.why; sel.setAttribute('aria-label', '反論への応答'); why.setAttribute('aria-label', '応答の理由'); why.placeholder = '理由（維持・修正・棄却のときは必要）';
     save.onclick = () => {
       const answer = sel.value, t = why.value.trim(); if (answer && !t) { status('応答の理由を書いてください', true); why.focus(); return; }
-      markLink(a.id, c.id, l => l.type === a.type, ({answer: _, why: __, answered, ...l}) => answer ? {...l, answer, why: t, answered: now()} : l);
+      if (answer === a.answer && t === a.why) return;
+      markLink(a.id, c.id, l => l.type === a.type, l => ({...l, answers: [...l.answers || [], {answer, why: t, at: now()}]}));
     };
-    row.append(sel, why, save); body.append(jump(a.id), row); d.append(ltag(a.type), body); box.append(d);
+    row.append(sel, why, save); body.append(jump(a.id), row);
+    if (a.answers.length > 1) { const h = el('details', null, 'rev'); h.append(el('summary', '応答の履歴 ' + a.answers.length + '件'), ...a.answers.map(x => el('p', when(x.at) + '　' + (x.answer || '未応答') + (x.why ? '：' + x.why : ''), 'small'))); body.append(h); } d.append(ltag(a.type), body); box.append(d);
   }
   const g = s?.assessed ? growth(field.nodes.filter(n => !n.ask).map(n => n.card), c.id) : [];
   if (g.length) box.append(el('small', '移り変わり：' + g.map(x => new Date(x.at).toLocaleDateString('ja-JP', {month: 'numeric', day: 'numeric'}) + ' ' + (x.fallen ? '棄却' : x.n + '本')).join(' → '), 'muted'));

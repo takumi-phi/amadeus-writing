@@ -3,7 +3,7 @@ const {serve, launch, ok, finish, watch, noSplash} = require('./helpers.js');
 const day = n => new Date(Date.UTC(2026, 11, n)).toISOString();
 const mk = (id, n, text, links = [], book = '') => ({id, text, created: day(n), updated: day(n), kind: book ? 'quote' : 'thought', note: '', source: {author: '', title: book, publisher: '', locator: ''}, conceived: '', folders: [], origin: null, links: links.map(([type, to, x = {}]) => ({type, to, at: day(n), ...x}))});
 (async () => {
-  const {strengths, growth, ringWidth} = await import('../js/strength.js'), {NORMALIZE, migrate, SCHEMA} = await import('../js/schema.js');
+  const {strengths, growth, ringWidth, joinAnswers} = await import('../js/strength.js'), {NORMALIZE, migrate, SCHEMA} = await import('../js/schema.js');
   const T = mk('T', 1, '約束は行為である'), n = (cards, id = 'T') => strengths(cards).get(id)?.n, G = '根拠';
   const books = [1, 2, 3, 4, 5].map(i => mk('q' + i, 1 + i, '引用' + i, [[G, 'T']], i % 2 ? '架空の本' : '『架空の 本』'));
   ok(n([T, ...books]) === 1 && strengths([T, ...books]).get('T').paths[0].why.includes('同じ本'), '受入1：同じ本の引用を5枚つないでも1本');
@@ -14,17 +14,24 @@ const mk = (id, n, text, links = [], book = '') => ({id, text, created: day(n), 
   ok(n(marked) === 1 && strengths(marked).get('T').paths[0].why.includes('印'), '受入1：言い換えの印でまとまる');
   const o = (x, k = 5) => mk('o', k, '反例', [['反論', 'T', x]]);
   ok(n([...two, o({})]) === 2 && n([...two, o({}), mk('o2', 6, '反例2', [['矛盾', 'T']])]) === 2 && strengths([...two, o({})]).get('T').against[0].answer === '', '反論を置いただけでは増えも減りもしない');
-  ok(n([...two, o({answer: '維持', why: '理由', answered: day(6)})]) === 2 && n([...two, o({answer: '修正', why: '理由', answered: day(6)})]) === 2, '受入3：維持・修正は太さに足さない');
-  const fall = [...two, o({answer: '棄却', why: '理由', answered: day(6)})];
+  ok(n([...two, o({answers: [{answer: '維持', why: '理由', at: day(6)}]})]) === 2 && n([...two, o({answers: [{answer: '修正', why: '理由', at: day(6)}]})]) === 2, '受入3：維持・修正は太さに足さない');
+  const fall = [...two, o({answers: [{answer: '棄却', why: '理由', at: day(6)}]})];
   ok(n(fall) === 0 && strengths(fall).get('T').fallen && strengths(fall).get('T').paths.length === 2, '受入3：棄却した結論は太くせず、根拠は残る');
   ok(growth(fall, 'T').map(g => g.n + (g.fallen ? 'x' : '')).join() === '1,2,0x' && growth(fall, 'T')[2].at === day(6), '受入3：移り変わりを日付でたどれる');
-  ok(n([...two, mk('p', 4, '前提Aへの反例', [['反論', 'a', {answer: '棄却', why: '理由', answered: day(5)}]])]) === 1, '棄却した前提に依る道筋は数えない');
+  ok(n([...two, mk('p', 4, '前提Aへの反例', [['反論', 'a', {answers: [{answer: '棄却', why: '理由', at: day(5)}]}]])]) === 1, '棄却した前提に依る道筋は数えない');
   const loop = [mk('T', 1, '結論', [[G, 'x']]), mk('x', 2, '前提', [[G, 'T']])]; ok(n(loop) === 0 && strengths(loop).get('T').out[0].why.includes('輪'), '循環した根拠は数えない');
   ok(strengths([T, mk('z', 2, '補足', [['補足', 'T'], ['派生', 'T'], ['類似', 'T']])]).get('T') === undefined && ringWidth(null) === 0 && ringWidth({assessed: true, n: 0}) > 0, 'ほかの関係は数えない。未評価と0本は別');
   ok(ringWidth({assessed: true, n: 6}) === ringWidth({assessed: true, n: 60}), '太さは頭打ちになる');
   const many = [T, ...Array.from({length: 1500}, (_, i) => mk('m' + i, 2, '甲' + i, [[G, i ? 'm' + (i >> 1) : 'T']]))], t0 = Date.now(); strengths(many); const ms = Date.now() - t0; ok(ms < 3000, '1500枚の根拠の木 ' + ms + 'ms');
-  const c = NORMALIZE.cards({...two[1], links: [{type: G, to: 'T', at: '', same: 'b', answer: '維持'}, {type: '反論', to: 'T', at: '', answer: '変', same: 'b'}, {type: '反論', to: 'T', at: '', answer: '維持', why: 3}]});
-  ok(c.links[0].same === 'b' && !('answer' in c.links[0]) && !('answer' in c.links[1]) && !('same' in c.links[1]) && c.links[2].why === '' && migrate({schema: 8, data: {}}).schema === SCHEMA, '印と応答の形を整え、schema 8 も読める');
+  const c = NORMALIZE.cards({...two[1], links: [{type: G, to: 'T', at: '', same: 'b', answers: [{answer: '維持', why: '', at: day(1)}]}, {type: '反論', to: 'T', at: '', answers: [{answer: '変', at: day(1)}, null, {answer: '維持', at: 'x'}], same: 'b'}, {type: '反論', to: 'T', at: '', answers: [{answer: '', why: 3, at: day(3)}, {answer: '維持', why: '理', at: day(2)}]}]});
+  ok(c.links[0].same === 'b' && !('answers' in c.links[0]) && !('answers' in c.links[1]) && !('same' in c.links[1]) && c.links[2].answers.map(a => a.answer + a.why).join() === '維持理,' && migrate({schema: 8, data: {}}).schema === SCHEMA, '印と応答の形を整え、schema 8 も読める');
+  const twice = [...two, o({answers: [{answer: '棄却', why: '一', at: day(6)}, {answer: '維持', why: '二', at: day(7)}]})];
+  ok(n(twice) === 2 && growth(twice, 'T').map(g => g.n + (g.fallen ? 'x' : '')).join() === '1,2,0x,2', '応答を改めても、一度棄却したことが移り変わりに残る');
+  const A = twice.at(-1).links[0].answers; ok(joinAnswers(A, [A[0], {answer: '修正', why: '三', at: day(8)}]).map(a => a.why).join('') === '一二三', '別の端末の履歴と合わせても、重複せず消えない');
+  const chain = [T, mk('p1', 2, '前提1'), mk('p2', 2, '前提2'), mk('x', 3, '甲', [[G, 'T']]), mk('y', 3, '乙', [[G, 'T']]), mk('z', 3, '丙', [[G, 'T']])];
+  chain[1].links = ['x', 'y'].map(to => ({type: G, to, at: ''})); chain[2].links = ['y', 'z'].map(to => ({type: G, to, at: ''}));
+  ok(n(chain) === 2 && strengths(chain).get('T').paths.length === 1, '甲と丙が何も共有しなければ、乙を介してもまとめて1本にはしない');
+  ok(n([T, ...Array.from({length: 40}, (_, i) => mk('s' + i, 2, '引用', [[G, 'T']], '架空の本'))]) === 1, '同じ本の引用を40枚つないでも1本');
 
   const {server, url} = await serve(), b = await launch(), errs = [];
   const S = [T, mk('a', 2, '前提A：言えば責めを負う', [[G, 'T']]), mk('a2', 3, '前提Aの言い換え', [[G, 'T']]), mk('b', 4, '前提B：引用', [[G, 'T']], '架空の本'), mk('c', 5, '前提C：引用', [[G, 'T']], '架空の本'), mk('o', 6, '反例：冗談の約束', [['反論', 'T']]), mk('k', 7, '未評価の中心'), mk('k1', 8, '枝1', [['派生', 'k']]), mk('k2', 9, '枝2', [['派生', 'k']])];
@@ -42,14 +49,19 @@ const mk = (id, n, text, links = [], book = '') => ({id, text, created: day(n), 
   ok((await text()).includes('道筋：3本') && (await p.textContent('#status')).includes('理由'), '理由なしでは応答を記録しない');
   await p.fill('.power input[aria-label=応答の理由]', '冗談には責めが生じない'); await p.click('.power button:has-text("記録")'); await wait('棄却した結論');
   ok((await text()).includes('移り変わり') && (await text()).includes('棄却'), '棄却と移り変わりが出る'); await shot('fallen');
-  await p.selectOption('.power select[aria-label=反論への応答]', '維持'); await p.click('.power button:has-text("記録")'); await wait('道筋：3本'); ok(!(await text()).includes('未応答 1'), '維持に改めると戻り、未応答が消える'); await shot('kept');
+  await p.selectOption('.power select[aria-label=反論への応答]', '維持'); await p.click('.power button:has-text("記録")'); await wait('道筋：3本'); ok(!(await text()).includes('未応答 1') && (await text()).includes('応答の履歴 2件') && (await text()).includes('棄却：冗談には'), '維持に改めると戻り、棄却の記録も残る'); await shot('kept');
   for (const w of [320, 390, 820]) { await p.setViewportSize({width: w, height: 844}); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), w + 'px で横にはみ出さない'); }
   ok(await p.evaluate(() => [...document.querySelectorAll('.power select,.power input')].every(e => parseFloat(getComputedStyle(e).fontSize) >= 16) && [...document.querySelectorAll('.power button,.power select')].every(e => e.getBoundingClientRect().height >= 44)), '入力欄16px以上・押す所44px以上');
   await p.selectOption('#fieldPick', {label: '未評価の中心'}); await wait('未評価'); ok((await text()).includes('弱いという意味ではない'), '未評価を弱いと言わない');
+  await p.selectOption('.power select[aria-label=根拠にするカード]', 'k1'); await p.click('.power button:has-text("根拠にする")'); await wait('道筋：1本'); ok((await p.textContent('#fieldSel h2')).includes('未評価の中心'), 'FIELD から根拠を足せる。選んだ札はそのまま');
+  await p.click('.power button:has-text("外す")'); await wait('未評価'); ok(dialogs.at(-1).includes('根拠') && await p.evaluate(async () => (await (await import('./js/store.js')).get('cards', 'k1')).links.map(l => l.type).join()) === '派生', '外すのは根拠だけで、ほかの関係は残る');
   if (process.env.SHOT) { await p.setViewportSize({width: 1024, height: 1100}); await p.click('#fieldHome'); for (const [h, t] of [['#field', 'dark'], ['#space', 'dark'], ['#field', 'light']]) { await p.emulateMedia({colorScheme: t, reducedMotion: 'reduce'}); await p.goto(url + h); await p.waitForTimeout(1500); await p.screenshot({path: process.env.SHOT + '/power-all' + h.slice(1) + t + '.png'}); } }
   await p.goto(url + '#card/a'); await p.waitForSelector('[data-screen=card]:not([hidden])'); ok(await p.locator('#linkType option', {hasText: '根拠'}).count() === 1, 'カード画面で「根拠」を選べる');
   const back = await p.evaluate(async () => { const B = await import('./js/backup.js'), b = await B.buildBackup(); return {schema: b.schema, l: b.data.cards.find(c => c.id === 'o').links[0]}; });
-  ok(back.schema === 9 && back.l.answer === '維持' && back.l.why === '冗談には責めが生じない' && back.l.answered, '応答がバックアップに入る');
+  ok(back.schema === 9 && back.l.answers.map(a => a.answer).join() === '棄却,維持' && back.l.answers.every(a => a.at && a.why), '応答の履歴がバックアップに入る');
+  await p.evaluate(async () => { const s = await import('./js/store.js'), c = structuredClone(await s.get('cards', 'o')); c.links[0].answers = [c.links[0].answers[0], {answer: '修正', why: '別の端末の応答', at: '2026-12-29T00:00:00.000Z'}]; await s.put('revisions', {id: 'r', cardId: 'o', created: c.updated, updated: c.updated, text: c.text, card: c}, {touch: false}); });
+  await p.goto(url + '#card/o'); await p.click('#revList summary'); await p.click('#revList .lost button'); await p.waitForFunction(() => !document.querySelector('#revList .lost button')); await p.waitForTimeout(900);
+  ok(await p.evaluate(async () => (await (await import('./js/store.js')).get('cards', 'o')).links[0].answers.map(a => a.answer).sort().join()) === ['棄却', '維持', '修正'].sort().join(), '別の端末との控えを戻すと、両方の応答が残る');
   ok(!errs.length, '例外・外部通信なし ' + errs.join(' / '));
   await b.close(); server.close(); finish();
 })().catch(e => { console.error(e); process.exit(1); });

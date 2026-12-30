@@ -33,7 +33,7 @@ JSON形式（schema 9）：`{app: 'amadeus-writing', schema: 9, exported, data: 
 
 - `proposals`：`{id, created, updated, question, text, from[カードのID], detail{basis, guess, needs, done, premises, dropped}, verdict（'未定' | '引き受ける' | '保留' | '棄却'）}`。AIの提案なので、カードとは別に置く
 - `asides`：近傍の書き込み `{id, created, updated, cardId, type（補足・疑問・定義・論拠・反証・文献・着想）, text}`。カードとは別に置き、カードを消すと一緒に消える。別の端末で消したカードへの書き込みは、画面には出ないが記録に残る
-- `cards`：`{id, created, updated, text, kind（'thought' 思索 | 'quote' 引用）, source{author, title, publisher, locator}, conceived, folders[], links[{type, to, at, same（根拠：同じ前提とみなす根拠のID・任意）, answer・why・answered（反論・矛盾：応答・理由・日時、任意）}], origin{workId, quote}|null}`
+- `cards`：`{id, created, updated, text, kind（'thought' 思索 | 'quote' 引用）, source{author, title, publisher, locator}, conceived, folders[], links[{type, to, at, same（根拠：同じ前提とみなす根拠のID・任意）, answers（反論・矛盾：応答の履歴 [{answer, why, at}]、任意）}], origin{workId, quote}|null}`
 - schema 1（v0.1）・schema 2（v0.2.0）・schema 3（v0.2.1）・schema 4（v0.4.0 まで）のバックアップも読める（schema 1 のカードは思索、schema 2 の出典は出版社が空として扱う）
 - カードの kind は thought（思索）・quote（引用）・reading（点検読書）。点検読書は note に種類（要約・構成・主張・概念・疑問・関連）を持ち、出典 source に本を持つ
 - `revisions`：書き換える前の本文 `{id, cardId, created（旧版の更新日時）, updated（書き換えた日時）, text, card（二台で別々に直して採らなかった側のカード全体。編集で残した版にはない）}`

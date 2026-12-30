@@ -171,5 +171,5 @@ li.reading{border-left:3px solid var(--ok-line,#3d5c55);padding-left:12px}
 /* FIELD：根拠の道筋（強さの内訳） */
 .power{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}.power h3{margin:10px 0 4px;font-size:14px;letter-spacing:0}.power small{display:block;overflow-wrap:anywhere}
 .path{display:flex;gap:10px;align-items:flex-start;border-top:1px solid var(--line);padding:4px 0}.path>b,.path>.lt{flex:none;min-width:16px;margin-top:12px}.path>div{flex:1;min-width:0}.path.off{opacity:.65}
-.path .quiet{display:block;width:100%;min-height:44px;padding:8px 0;border:0;background:none;color:var(--fg);text-align:left;overflow-wrap:anywhere}.path select,.path input{max-width:100%;margin-bottom:6px}.path .row{flex-wrap:wrap}.path .row input{flex:1 1 180px;min-width:0}
+.path .quiet{display:block;width:100%;min-height:44px;padding:8px 0;border:0;background:none;color:var(--fg);text-align:left;overflow-wrap:anywhere}.path select,.path input{max-width:100%;margin-bottom:6px}.power .row{flex-wrap:wrap;margin-top:6px}.power>.row select{flex:1 1 180px;min-width:0;max-width:100%}.ground{display:flex;gap:8px;align-items:center}.ground .quiet{flex:1;min-width:0}.ground .small-btn{flex:none}.path .row input{flex:1 1 180px;min-width:0}
 .power .small-btn,.power select,.power input{min-height:44px}
