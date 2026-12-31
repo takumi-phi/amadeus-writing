@@ -6,6 +6,8 @@ import {flat, locate, pathTo, nodeText, chipsFor, relatedCards, setWalked, remov
 import * as sync from './sync.js';
 import * as shelf from './shelf.js';
 import {askUrl, askState} from './ask.js';
+import {buildLines} from './lines.js';
+import {linesView} from './linesview.js';
 import {VERDICTS, DETAILS, parseProposals} from './ags.js';
 import {asideBox, asidesOf} from './aside.js';
 import {buildField, buildSpace, addProposals, setAsides, near, fieldName} from './field.js';
@@ -36,7 +38,7 @@ function show(name) {
     else if (!on) s.hidden = true;
   }
   // 上端のメニューで、今いる画面を示す。本や1枚のカードを開いている間は、その親を示す
-  const tab = {book: 'read', card: 'archive', work: 'build', flow: 'flows', field: 'tree'}[name] || name;
+  const tab = {book: 'read', card: 'archive', work: 'build', flow: 'flows', field: 'tree', lines: 'tree'}[name] || name;
   for (const a of $('tabs').children) a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
 }
 
@@ -170,6 +172,7 @@ async function route() {
     case 'flow': if (flowEd.rec?.id === arg) { show('flow'); break; } if (await flowEd.open(arg)) { show('flow'); renderFlow(); flowHome(); } else location.hash = '#flows'; break;
     case 'tree': await renderTree(arg || ''); show('tree'); $('treeBox').querySelector('.here')?.scrollIntoView({block: 'center'}); break;
     case 'field': case 'space': show('field'); await renderField(arg || '', name === 'space'); break;
+    case 'lines': show('lines'); await renderLines(); break;
     case 'discover': await renderDiscover(); await askReady(); show('discover'); break;
     case 'export': await renderExport(); show('export'); break;
     case 'settings': await renderSettings(); show('settings'); break;
@@ -726,6 +729,14 @@ async function renderDiscover() {
 
 // ---- TREE：系統樹 ----------------------------------------------------------
 // 「違う」とした候補は端末の設定として覚える（カードには書かないので、JSONバックアップには入らない）
+// ---- 世界線（lines.js・linesview.js）----
+let lview = null;
+async function renderLines() {
+  lview ??= linesView({box: $('linesBox'), chips: $('linesChips'), list: $('linesList'), sel: $('linesSel')}, {el, title: cardTitle, day: t => new Date(t).toLocaleDateString('ja-JP'), link: (c, t) => { const a = el('a', t || cardTitle(c, 40)); a.href = '#card/' + c.id; return a; }});
+  const m = buildLines(await store.getAll('cards'), {rejected: await store.getMeta(TREE_NO) || []});
+  $('linesInfo').textContent = m.strands.length ? '思索 ' + m.strands.length + '本 · 収束点 ' + m.points.length + (m.loose.length ? ' · 線に乗っていないカード ' + m.loose.length + '枚' : '') : 'まだ線がない。カードの画面でフォルダを付けると、フォルダごとに一本の線になる。';
+  lview.show(m);
+}
 const TREE_NO = 'treeRejected', TREE_LEVEL = 'treeLevel', DEEP = 7;  // DEEP より深い枝は字下げを止め、狭い画面からはみ出させない
 let treeNow = null, treeFocus = '';
 async function renderTree(focus = treeFocus) {

@@ -258,7 +258,7 @@
 
   <section class="screen" data-screen="tree" hidden>
     <h1>TREE</h1>
-    <p class="row seg viewseg" role="group" aria-label="見せ方"><a href="#tree" aria-current="true">樹形</a><a href="#field">空間</a><a href="#space">3D</a></p>
+    <p class="row seg viewseg" role="group" aria-label="見せ方"><a href="#tree" aria-current="true">樹形</a><a href="#field">空間</a><a href="#space">3D</a><a href="#lines">世界線</a></p>
     <p class="muted small">どのカードからどのカードが生まれたかを、一本の樹にする。実線は記録した関係、破線は本文に共通する語からの候補。候補は「採用」すると関係として保存する。分析はこの端末の中だけで行う。</p>
     <div class="row treebar">
       <select id="treeLevel" aria-label="候補の出し方">
@@ -276,9 +276,20 @@
     <details class="rev" id="treeAlone" hidden><summary id="treeAloneHead"></summary><ul id="treeAloneList" class="list cards"></ul></details>
   </section>
 
+  <section class="screen" data-screen="lines" hidden>
+    <h1>WORLD LINE</h1>
+    <p class="row seg viewseg" role="group" aria-label="見せ方"><a href="#tree">樹形</a><a href="#field">空間</a><a href="#space">3D</a><a href="#lines" aria-current="true">世界線</a></p>
+    <p class="muted small">フォルダを一つの思索とみなし、一本の線にまとめる。<b>◎ は収束点</b>で、線が実際に交わったカード。印のないところで重なって見えても、交わってはいない。破線は、語が似ているだけの接近。線か ◎ を押すと、中身が開く。横は書いた順で、間隔は時間の長さではない。</p>
+    <p class="muted" id="linesInfo"></p>
+    <div id="linesChips" role="group" aria-label="思索を選ぶ"></div>
+    <div id="linesBox"></div>
+    <div id="linesSel" class="fieldsel" hidden></div>
+    <div id="linesList"></div>
+  </section>
+
   <section class="screen" data-screen="field" hidden>
     <h1>FIELD</h1>
-    <p class="row seg viewseg" role="group" aria-label="見せ方"><a href="#tree">樹形</a><a href="#field" aria-current="true">空間</a><a href="#space">3D</a></p>
+    <p class="row seg viewseg" role="group" aria-label="見せ方"><a href="#tree">樹形</a><a href="#field" aria-current="true">空間</a><a href="#space">3D</a><a href="#lines">世界線</a></p>
     <p class="muted small" id="fieldNote">つながるカードは一つの場に集まり、いちばん多くつながる一枚へ収束する。実線は記録した関係、赤は反論・矛盾、破線は共通する語からの候補（奥の細い線の束は場の飾り）。指でなぞって回し、二本指で拡大、点を押すと寄る。光の輪が広い札ほど、近傍の書き込みが多い。</p>
     <p class="muted small" id="spaceNote" hidden>三つの関連を一度に見る。<b>床の上の近さ</b>は語の近さ（目安）、<b>高さ</b>は書いた順で上ほど新しい、<b>線</b>はつながり（実線は記録した関係、赤は反論・矛盾、破線は候補）。取り込んだ提案は、いちばん上の層に橙の太い破線で出る。どの札とも語が重ならない札は、いちばん外の輪に置く。札を選ぶと、つながっていないが語の近い札を点線で結ぶ。光の輪が広い札ほど、近傍の書き込みが多い。</p>
     <p class="muted small">札を囲む<b>輪の太さ</b>は、その考えを支える独立した「根拠」の道筋の数（6本で頭打ち）。点線の輪は未評価で、弱いという意味ではない。赤い点は未応答の反論。正しさや価値の評価ではない。</p>

@@ -174,3 +174,25 @@ li.reading{border-left:3px solid var(--ok-line,#3d5c55);padding-left:12px}
 .path .quiet{display:block;width:100%;min-height:44px;padding:8px 0;border:0;background:none;color:var(--fg);text-align:left;overflow-wrap:anywhere}.path select,.path input{max-width:100%;margin-bottom:6px}.power .row{flex-wrap:wrap;margin-top:6px}.power>.row select{flex:1 1 180px;min-width:0;max-width:100%}.ground{display:flex;gap:8px;align-items:center}.ground .quiet{flex:1;min-width:0}.ground .small-btn{flex:none}.path .row input{flex:1 1 180px;min-width:0}
 .power .small-btn,.power select,.power input{min-height:44px}
 #askTaken .warn{color:var(--accent-hi);font-weight:600}#askTaken a{display:inline-flex;align-items:center;min-height:44px}#askHand textarea{width:100%}
+/* 世界線（lines.js）。色は線の名前と必ず併せて使う。深紅は反論・矛盾と選択に取っておく */
+.wl1{--wl:var(--wl-1,#338ced)}.wl2{--wl:var(--wl-2,#e76624)}.wl3{--wl:var(--wl-3,#00a888)}.wl4{--wl:var(--wl-4,#d28e05)}.wl5{--wl:var(--wl-5,#e24d8b)}.wl6{--wl:var(--wl-6,#0aac23)}.wl7{--wl:var(--wl-7,#9887ef)}.wl0{--wl:var(--muted)}
+:root[data-tone=light]{--wl-1:#257de0;--wl-2:#f47230;--wl-3:#00b894;--wl-4:#f2a600;--wl-5:#ee7fac;--wl-6:#008a17;--wl-7:#6a4ce2}
+#linesBox{overflow-x:auto;border:1px solid var(--line);border-radius:6px;background:var(--bg);margin-top:12px}
+#linesBox svg{display:block}#linesBox path{fill:none}
+.wlline .halo{stroke:var(--bg);stroke-width:7}.wlline .main{stroke:var(--wl);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}.wlline .strand{stroke:var(--wl);stroke-width:1;opacity:.35}
+.wlline,.wlhit,.wlpoint,.wltext{cursor:pointer}
+#linesBox .wlhit{stroke:transparent;stroke-width:44;pointer-events:stroke}#linesBox .wlhit.thin{stroke-width:24}#linesBox circle.wlhit{fill:transparent;stroke:none;pointer-events:all}
+#linesBox .wlnear{stroke:var(--muted);stroke-width:1.5;stroke-dasharray:3 6;stroke-linecap:round}
+#linesBox .wlbranch{stroke:var(--wl);stroke-width:2;pointer-events:none}#linesBox .wlbranch.against{stroke:var(--accent-hi)}
+.wlcard{fill:var(--wl);stroke:var(--bg);stroke-width:2;pointer-events:none}
+.wlpoint circle{fill:var(--bg);stroke:var(--fg);stroke-width:2}.wlpoint .eye{fill:var(--fg);stroke:none}.wlpoint.here circle:first-child{stroke:var(--accent-hi);stroke-width:3}.wlpoint.here .eye{fill:var(--accent-hi)}
+#linesBox text{fill:var(--fg);stroke:var(--bg);stroke-width:4;paint-order:stroke;stroke-linejoin:round}
+.wltext{font-size:13px;font-weight:700}.wlsmall{font-size:11px}#linesBox .dim{fill:var(--muted)}
+#linesBox .off{opacity:.16}
+#linesChips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.wlchip{min-height:44px;display:inline-flex;align-items:center;gap:8px}.wlchip[aria-pressed=true],#linesList button[aria-pressed=true]{border-color:var(--accent);background:var(--soft)}
+.wldot{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--wl);flex:none}
+.wlname{display:inline-flex;align-items:center;gap:8px;margin-right:16px}
+#linesList ul{list-style:none;padding:0;margin:8px 0}#linesList li button{width:100%;text-align:left;min-height:44px;margin-bottom:8px;overflow-wrap:anywhere}#linesList small,#linesSel small{display:block}
+#linesSel li,#linesList details li{padding:4px 0;border-top:1px solid var(--line)}#linesSel li a,#linesSel>a,#linesList li a{display:inline-flex;align-items:center;min-height:44px;overflow-wrap:anywhere}
+.viewseg a{flex:0 1 auto}@media (max-width:360px){.viewseg a{min-width:0;flex:1 1 0;font-size:13px}}
